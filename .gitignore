@@ -1,0 +1,52 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+backend/venv/
+.venv/
+env/
+venv/
+
+# Environment Variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+backend/.env
+frontend/.env.local
+
+# Next.js
+.next/
+frontend/.next/
+out/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+backend/__pycache__/
+
+# IDEs and Tools
+.vscode/
+.idea/
+.agents/
+.obsidian/
+.next/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Project Specific
+*.png
+*.webp
+*.md
+!README.md
+!VaultFlow_PRD_v1.5.md
+!VaultFlow_TechStack_v1.4.md
+!backend/requirements.txt
+!frontend/package.json
+!backend/*.py
+!frontend/src/**

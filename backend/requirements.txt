@@ -1,0 +1,41 @@
+# === Core API ===
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+python-dotenv
+httpx
+
+# === Database & Storage ===
+supabase
+
+# === File Parsers ===
+PyMuPDF
+python-docx
+python-pptx
+webvtt-py
+mistletoe
+
+# === Link Ingestion ===
+youtube-transcript-api
+beautifulsoup4
+
+# === Google Drive ===
+google-api-python-client
+google-auth-oauthlib
+
+# === AI / LLM (Phase 2+) === 
+# anthropic              # Claude API — uncomment when needed
+# sentence-transformers  # Local embeddings — uncomment when needed
+# openai                 # OpenAI embeddings — uncomment when needed 
+
+# === Graph (Phase 3) ===
+# networkx               # Prerequisite graph — uncomment when needed
+
+# === Task Queue (Phase 2+ if needed) ===
+# celery                 # Distributed tasks — uncomment when needed
+# redis                  # Celery broker — uncomment when needed
+
+# === Dev Tools ===
+ruff
+pytest
