@@ -42,6 +42,12 @@ export default function Navbar() {
                     {user.user_metadata.full_name || user.email}
                   </span>
                 </div>
+                <Link 
+                  href="/dashboard"
+                  className="text-sm font-medium text-zinc-400 hover:text-white transition-colors duration-200"
+                >
+                  My Roadmaps
+                </Link>
                 <button
                   onClick={() => signOut()}
                   className="p-2 text-zinc-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors duration-200"
