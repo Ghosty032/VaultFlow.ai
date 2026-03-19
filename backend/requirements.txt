@@ -32,7 +32,7 @@ google-auth-oauthlib
 # === Graph (Phase 3) ===
 # networkx               # Prerequisite graph — uncomment when needed
 
-# === Task Queue (Phase 2+ if needed) ===
+# === Task Queue (Phase 2+ if needed)(Optional)===
 # celery                 # Distributed tasks — uncomment when needed
 # redis                  # Celery broker — uncomment when needed
 
