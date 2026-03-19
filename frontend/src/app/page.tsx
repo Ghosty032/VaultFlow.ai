@@ -7,20 +7,30 @@ import DropZone from "@/components/DropZone";
 import LinkInput from "@/components/LinkInput";
 import ItemQueue from "@/components/ItemQueue";
 import { useUploadStore } from "@/lib/store";
-import { uploadFiles, uploadLinks } from "@/lib/api";
+import { uploadFiles, uploadLinks, uploadDriveFile } from "@/lib/api";
+import { useGooglePicker } from "@/hooks/useGooglePicker";
 
 export default function UploadPage() {
   const router = useRouter();
-  const { items, sessionId, setSessionId, updateItemStatus } = useUploadStore();
+  const { items, sessionId, setSessionId, updateItemStatus, addDriveFile } = useUploadStore();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const { isLoaded, openPicker } = useGooglePicker({
+    apiKey: process.env.NEXT_PUBLIC_GOOGLE_API_KEY || "",
+    clientId: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "",
+    onSelect: (fileId, token, fileName) => {
+      addDriveFile(fileId, token, fileName);
+    },
+  });
 
   const fileItems = items.filter((i) => i.type === "file" && i.status === "pending");
   const linkItems = items.filter(
     (i) => (i.type === "youtube" || i.type === "webpage") && i.status === "pending"
   );
+  const driveItems = items.filter((i) => i.type === "google_drive" && i.status === "pending");
   const hasItems = items.length > 0;
-  const hasPendingItems = fileItems.length > 0 || linkItems.length > 0;
+  const hasPendingItems = fileItems.length > 0 || linkItems.length > 0 || driveItems.length > 0;
 
   const handleSubmit = async () => {
     if (!hasPendingItems) return;
@@ -58,6 +68,23 @@ export default function UploadPage() {
         setSessionId(sid);
 
         linkItems.forEach((i) => updateItemStatus(i.id, "processing"));
+      }
+
+      // Upload Drive files if any
+      if (driveItems.length > 0) {
+        for (const item of driveItems) {
+          if (!item.fileId || !item.accessToken) continue;
+          updateItemStatus(item.id, "uploading");
+          const result = await uploadDriveFile(
+            item.fileId,
+            item.accessToken,
+            item.name,
+            sid || undefined
+          );
+          sid = result.session_id;
+          setSessionId(sid);
+          updateItemStatus(item.id, "processing");
+        }
       }
 
       // Navigate to the processing/loading screen
@@ -110,20 +137,26 @@ export default function UploadPage() {
           {/* Link Input */}
           <LinkInput />
 
-          {/* Google Drive — placeholder for when keys are ready */}
+          {/* Google Drive */}
           <button
             type="button"
-            disabled
+            onClick={openPicker}
+            disabled={!isLoaded || isSubmitting}
             className="
               w-full flex items-center gap-3 px-5 py-3.5 rounded-xl
-              bg-white/5 border border-white/10
-              text-gray-500 cursor-not-allowed
+              bg-[#4285F4]/10 border border-[#4285F4]/20
+              text-[#4285F4] hover:bg-[#4285F4]/20
               transition-all
+              disabled:opacity-50 disabled:cursor-not-allowed
             "
           >
             <Zap className="w-5 h-5" />
             <span className="text-sm font-medium">Import from Google Drive</span>
-            <span className="ml-auto text-xs bg-white/10 px-2 py-0.5 rounded-md">Coming Soon</span>
+            {isLoaded ? (
+              <span className="ml-auto text-[10px] uppercase tracking-wider font-bold opacity-60">Connected</span>
+            ) : (
+              <Loader2 className="ml-auto w-4 h-4 animate-spin opacity-40" />
+            )}
           </button>
 
           {/* Queue */}

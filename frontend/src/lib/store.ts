@@ -10,11 +10,13 @@ export interface QueueItem {
   id: string; // local ID before backend assigns one
   backendId?: string; // backend item ID (set after upload)
   name: string;
-  type: "file" | "youtube" | "webpage";
+  type: "file" | "youtube" | "webpage" | "google_drive";
   status: ItemStatus;
   errorMessage?: string;
   file?: File; // only for file items
   url?: string; // only for link items
+  fileId?: string; // only for google_drive
+  accessToken?: string; // only for google_drive
 }
 
 interface BackendItem {
@@ -36,6 +38,7 @@ interface UploadStore {
   // Actions
   addFiles: (files: File[]) => void;
   addLink: (url: string) => void;
+  addDriveFile: (fileId: string, accessToken: string, fileName: string) => void;
   removeItem: (id: string) => void;
   setSessionId: (id: string) => void;
   updateItemStatus: (id: string, status: ItemStatus, errorMessage?: string) => void;
@@ -80,6 +83,19 @@ export const useUploadStore = create<UploadStore>((set, get) => ({
       type: linkType,
       status: "pending",
       url,
+    };
+    set((state) => ({ items: [...state.items, newItem] }));
+  },
+
+  addDriveFile: (fileId: string, accessToken: string, fileName: string) => {
+    if (get().getRemainingSlots() <= 0) return;
+    const newItem: QueueItem = {
+      id: genId(),
+      name: fileName,
+      type: "google_drive",
+      status: "pending",
+      fileId,
+      accessToken,
     };
     set((state) => ({ items: [...state.items, newItem] }));
   },

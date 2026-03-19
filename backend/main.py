@@ -4,6 +4,9 @@ API gateway for file uploads, link submissions, and session management.
 """
 import asyncio
 from pathlib import Path
+import io
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaIoBaseDownload
 
 from fastapi import FastAPI, UploadFile, File, BackgroundTasks, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +19,8 @@ import embeddings
 import concept_extractor
 import graph_builder
 import roadmap_generator
+from fastapi import Depends, Header
+import jwt  # PyJWT
 
 # ---------------------------------------------------------------------------
 # App
@@ -47,16 +52,72 @@ class LinksRequest(BaseModel):
 
 class DriveRequest(BaseModel):
     session_id: str | None = None
+    file_id: str
     access_token: str
-    file_ids: list[str]
+    file_name: str
 
 
 class SessionResponse(BaseModel):
     session_id: str
 
 
+async def _process_drive_item(item_id: str, file_id: str, access_token: str, filename: str):
+    """Background task: download from Drive, then parse/embed."""
+    try:
+        await db.update_item_status(item_id, "processing")
+        
+        # 1. Initialize Drive service with the user's token
+        from google.oauth2.credentials import Credentials
+        creds = Credentials(token=access_token)
+        service = build("drive", "v3", credentials=creds)
+
+        # 2. Download file content
+        request = service.files().get_media(fileId=file_id)
+        file_stream = io.BytesIO()
+        downloader = MediaIoBaseDownload(file_stream, request)
+        
+        done = False
+        while not done:
+            _, done = downloader.next_chunk()
+            
+        file_bytes = file_stream.getvalue()
+        ext = _get_extension(filename)
+
+        # 3. Parse and Store
+        chunks = parsers.parse_file(file_bytes, filename, ext, item_id)
+        if chunks:
+            await db.insert_nir_chunks(chunks)
+            await _embed_chunks(item_id)
+            
+        await db.update_item_status(item_id, "done")
+    except Exception as e:
+        await db.update_item_status(item_id, "error", str(e))
+
+
 # ---------------------------------------------------------------------------
-# Background tasks — parse a single item + generate embeddings
+# Auth Dependency
+# ---------------------------------------------------------------------------
+
+async def get_current_user(authorization: str | None = Header(None)) -> tuple[str | None, str | None]:
+    """
+    Extracts user_id (sub) from Supabase JWT.
+    Returns (user_id, raw_token).
+    """
+    if not authorization or not authorization.startswith("Bearer "):
+        return None, None
+    
+    token = authorization.split(" ")[1]
+    try:
+        # We don't verify the signature here because Supabase does it at the DB level
+        # but we decode it to get the 'sub' (User ID) for our logic.
+        payload = jwt.decode(token, options={"verify_signature": False})
+        return payload.get("sub"), token
+    except Exception:
+        return None, None
+
+
+# ---------------------------------------------------------------------------
+# Background tasks
 # ---------------------------------------------------------------------------
 
 async def _embed_chunks(item_id: str) -> None:
@@ -150,8 +211,12 @@ async def upload_files(
     background_tasks: BackgroundTasks,
     files: list[UploadFile] = File(...),
     session_id: str | None = None,
+    auth: tuple[str | None, str | None] = Depends(get_current_user),
 ):
-    """Accept multipart file uploads, validate, and queue for parsing."""
+    user_id, token = auth
+    if not session_id:
+        session = await db.create_session(user_id=user_id, auth_token=token)
+        session_id = session["id"]
     # Validate file types
     for f in files:
         ext = _get_extension(f.filename or "")
@@ -208,6 +273,39 @@ async def upload_links(
             file_type=None,
         )
         background_tasks.add_task(_process_link_item, item["id"], url, link_type)
+
+    return SessionResponse(session_id=sid)
+
+
+@app.post("/upload/drive", response_model=SessionResponse)
+async def upload_drive(
+    background_tasks: BackgroundTasks,
+    request: DriveRequest,
+    auth: tuple[str | None, str | None] = Depends(get_current_user),
+):
+    """Accept a Google Drive file ID + token and queue for download/parsing."""
+    user_id, token = auth
+    if not request.session_id:
+        session = await db.create_session(user_id=user_id, auth_token=token)
+        sid = session["id"]
+    else:
+        sid = request.session_id
+
+    item = await db.create_item(
+        session_id=sid,
+        item_type="google_drive",
+        original_name=request.file_name,
+        drive_file_id=request.file_id,
+        auth_token=token
+    )
+    
+    background_tasks.add_task(
+        _process_drive_item, 
+        item["id"], 
+        request.file_id, 
+        request.access_token, 
+        request.file_name
+    )
 
     return SessionResponse(session_id=sid)
 
@@ -371,15 +469,11 @@ async def get_session_graph(session_id: str):
 # ---------------------------------------------------------------------------
 
 @app.post("/roadmap/{session_id}")
-async def generate_session_roadmap(session_id: str):
-    """
-    Full pipeline: extract concepts, build graph, generate roadmap.
-    Orchestrates Phases 3 + 4 in a single call for convenience.
-    """
-    import concept_extractor
-    import graph_builder
-    import roadmap_generator
-
+async def generate_session_roadmap(
+    session_id: str,
+    auth: tuple[str | None, str | None] = Depends(get_current_user)
+):
+    user_id, token = auth
     # 1. Get NIR chunks
     chunks = await db.get_session_nir_chunks(session_id)
     if not chunks:
@@ -437,12 +531,11 @@ async def generate_session_roadmap(session_id: str):
     try:
         roadmap = roadmap_generator.generate_roadmap(graph_data, chunks)
         print(f"[{session_id}] Roadmap generated successfully with {len(roadmap)} steps.")
+        # Persist
+        await db.store_roadmap(session_id, roadmap, user_id=user_id, auth_token=token)
     except Exception as e:
         print(f"[{session_id}] Roadmap generation failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
-
-    # 5. Store roadmap
-    await db.store_roadmap(session_id, roadmap)
 
     return {
         "session_id": session_id,
@@ -452,9 +545,12 @@ async def generate_session_roadmap(session_id: str):
 
 
 @app.get("/roadmap/{session_id}")
-async def get_session_roadmap(session_id: str):
-    """Retrieve a stored roadmap."""
-    roadmap = await db.get_roadmap(session_id)
+async def get_session_roadmap(
+    session_id: str,
+    auth: tuple[str | None, str | None] = Depends(get_current_user)
+):
+    user_id, token = auth
+    roadmap = await db.get_roadmap(session_id, user_id=user_id, auth_token=token)
     if not roadmap:
         raise HTTPException(
             status_code=404,

@@ -10,6 +10,19 @@ const api = axios.create({
   baseURL: API_BASE,
 });
 
+// Attach Supabase token if available
+api.interceptors.request.use(async (config) => {
+  const { supabase } = await import("./supabaseClient");
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (session?.access_token) {
+    config.headers.Authorization = `Bearer ${session.access_token}`;
+  }
+  return config;
+});
+
 /** Upload files to the backend */
 export async function uploadFiles(
   files: File[],
@@ -32,6 +45,22 @@ export async function uploadLinks(
 ): Promise<{ session_id: string }> {
   const { data } = await api.post("/upload/links", {
     urls,
+    session_id: sessionId,
+  });
+  return data;
+}
+
+/** Upload files via Google Drive ID */
+export async function uploadDriveFile(
+  fileId: string,
+  accessToken: string,
+  fileName: string,
+  sessionId?: string
+): Promise<{ session_id: string }> {
+  const { data } = await api.post("/upload/drive", {
+    file_id: fileId,
+    access_token: accessToken,
+    file_name: fileName,
     session_id: sessionId,
   });
   return data;

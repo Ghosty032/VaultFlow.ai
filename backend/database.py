@@ -5,20 +5,28 @@ Provides helper functions for sessions, items, and NIR chunks.
 import httpx
 from config import SUPABASE_URL, SUPABASE_SERVICE_KEY
 
-HEADERS = {
-    "apikey": SUPABASE_SERVICE_KEY,
-    "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}",
-    "Content-Type": "application/json",
-    "Prefer": "return=representation",
-}
+def get_headers(token: str | None = None) -> dict:
+    """Returns headers with either a user token or the service key."""
+    auth_val = f"Bearer {token}" if token else f"Bearer {SUPABASE_SERVICE_KEY}"
+    return {
+        "apikey": SUPABASE_SERVICE_KEY,
+        "Authorization": auth_val,
+        "Content-Type": "application/json",
+        "Prefer": "return=representation",
+    }
 
 BASE = f"{SUPABASE_URL}/rest/v1"
 
 
-async def create_session() -> dict:
+async def create_session(user_id: str | None = None, auth_token: str | None = None) -> dict:
     """Create a new session and return its row."""
+    payload = {"user_id": user_id} if user_id else {}
     async with httpx.AsyncClient() as client:
-        resp = await client.post(f"{BASE}/sessions", headers=HEADERS, json={})
+        resp = await client.post(
+            f"{BASE}/sessions", 
+            headers=get_headers(auth_token), 
+            json=payload
+        )
         resp.raise_for_status()
         return resp.json()[0]
 
@@ -29,6 +37,7 @@ async def create_item(
     original_name: str,
     file_type: str | None = None,
     drive_file_id: str | None = None,
+    auth_token: str | None = None,
 ) -> dict:
     """Insert an item row and return it."""
     payload = {
@@ -39,7 +48,11 @@ async def create_item(
         "drive_file_id": drive_file_id,
     }
     async with httpx.AsyncClient() as client:
-        resp = await client.post(f"{BASE}/items", headers=HEADERS, json=payload)
+        resp = await client.post(
+            f"{BASE}/items", 
+            headers=get_headers(auth_token), 
+            json=payload
+        )
         resp.raise_for_status()
         return resp.json()[0]
 
@@ -52,7 +65,7 @@ async def update_item_status(item_id: str, status: str, error_message: str | Non
     async with httpx.AsyncClient() as client:
         resp = await client.patch(
             f"{BASE}/items?id=eq.{item_id}",
-            headers=HEADERS,
+            headers=get_headers(),
             json=payload,
         )
         resp.raise_for_status()
@@ -63,7 +76,7 @@ async def insert_nir_chunks(chunks: list[dict]) -> None:
     if not chunks:
         return
     async with httpx.AsyncClient() as client:
-        resp = await client.post(f"{BASE}/nir_chunks", headers=HEADERS, json=chunks)
+        resp = await client.post(f"{BASE}/nir_chunks", headers=get_headers(), json=chunks)
         resp.raise_for_status()
 
 
@@ -72,7 +85,7 @@ async def get_session_items(session_id: str) -> list[dict]:
     async with httpx.AsyncClient() as client:
         resp = await client.get(
             f"{BASE}/items?session_id=eq.{session_id}&order=submitted_at.asc",
-            headers=HEADERS,
+            headers=get_headers(),
         )
         resp.raise_for_status()
         return resp.json()
@@ -81,7 +94,7 @@ async def get_session_items(session_id: str) -> list[dict]:
 async def get_item(item_id: str) -> dict | None:
     """Get a single item by ID."""
     async with httpx.AsyncClient() as client:
-        resp = await client.get(f"{BASE}/items?id=eq.{item_id}", headers=HEADERS)
+        resp = await client.get(f"{BASE}/items?id=eq.{item_id}", headers=get_headers())
         resp.raise_for_status()
         rows = resp.json()
         return rows[0] if rows else None
@@ -99,7 +112,7 @@ async def get_session_nir_chunks(session_id: str) -> list[dict]:
         ids_filter = ",".join(item_ids)
         resp = await client.get(
             f"{BASE}/nir_chunks?item_id=in.({ids_filter})&order=sequence_index.asc",
-            headers=HEADERS,
+            headers=get_headers(),
         )
         resp.raise_for_status()
         return resp.json()
@@ -116,7 +129,7 @@ async def update_chunk_embedding(chunk_id: str, embedding: list[float]) -> None:
     async with httpx.AsyncClient() as client:
         resp = await client.patch(
             f"{BASE}/nir_chunks?chunk_id=eq.{chunk_id}",
-            headers=HEADERS,
+            headers=get_headers(),
             json={"embedding": vec_str},
         )
         resp.raise_for_status()
@@ -127,7 +140,7 @@ async def get_chunks_without_embeddings(item_id: str) -> list[dict]:
     async with httpx.AsyncClient() as client:
         resp = await client.get(
             f"{BASE}/nir_chunks?item_id=eq.{item_id}&embedding=is.null&order=sequence_index.asc",
-            headers=HEADERS,
+            headers=get_headers(),
         )
         resp.raise_for_status()
         return resp.json()
@@ -150,7 +163,7 @@ async def semantic_search(
     async with httpx.AsyncClient() as client:
         resp = await client.post(
             f"{SUPABASE_URL}/rest/v1/rpc/match_nir_chunks",
-            headers=HEADERS,
+            headers=get_headers(),
             json={
                 "query_embedding": vec_str,
                 "match_count": top_n,
@@ -180,11 +193,11 @@ async def insert_concept_edges(
         # Upsert: delete old graph if exists, insert new
         await client.delete(
             f"{BASE}/concept_graphs?session_id=eq.{session_id}",
-            headers=HEADERS,
+            headers=get_headers(),
         )
         resp = await client.post(
             f"{BASE}/concept_graphs",
-            headers=HEADERS,
+            headers=get_headers(),
             json=payload,
         )
         resp.raise_for_status()
@@ -197,7 +210,7 @@ async def get_concept_graph(session_id: str) -> dict | None:
     async with httpx.AsyncClient() as client:
         resp = await client.get(
             f"{BASE}/concept_graphs?session_id=eq.{session_id}",
-            headers=HEADERS,
+            headers=get_headers(),
         )
         resp.raise_for_status()
         rows = resp.json()
@@ -214,22 +227,17 @@ async def get_concept_graph(session_id: str) -> dict | None:
 # Roadmap operations
 # ---------------------------------------------------------------------------
 
-async def store_roadmap(session_id: str, steps: list[dict]) -> None:
-    """Store roadmap steps for a session."""
-    import json as _json
-
+async def store_roadmap(session_id: str, steps: list[dict], user_id: str | None = None, auth_token: str | None = None) -> None:
+    """Persist a generated roadmap as JSONB."""
     payload = {
         "session_id": session_id,
-        "steps": _json.dumps(steps),
+        "steps": steps,
+        "user_id": user_id
     }
     async with httpx.AsyncClient() as client:
-        await client.delete(
-            f"{BASE}/roadmaps?session_id=eq.{session_id}",
-            headers=HEADERS,
-        )
         resp = await client.post(
             f"{BASE}/roadmaps",
-            headers=HEADERS,
+            headers=get_headers(auth_token),
             json=payload,
         )
         resp.raise_for_status()
@@ -242,7 +250,7 @@ async def get_roadmap(session_id: str) -> list[dict] | None:
     async with httpx.AsyncClient() as client:
         resp = await client.get(
             f"{BASE}/roadmaps?session_id=eq.{session_id}",
-            headers=HEADERS,
+            headers=get_headers(),
         )
         resp.raise_for_status()
         rows = resp.json()
