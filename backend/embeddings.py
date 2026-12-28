@@ -1,7 +1,7 @@
 """
 VaultFlow.ai — Embeddings Module (NVIDIA NIM)
 Generates vector embeddings for NIR chunks using NVIDIA NIM's
-OpenAI-compatible API and stores them in Supabase pgvector.
+OpenAI-compatible API.
 """
 import asyncio
 from openai import OpenAI

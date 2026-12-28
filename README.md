@@ -11,23 +11,26 @@ VaultFlow.ai transforms your scattered study materials—PDFs, YouTube videos, w
 *   **Interactive Prerequisite Graph:** Visualize your learning journey with a dynamic React Flow graph.
 *   **AI Roadmap Generation:** Sequenced learning steps synthesized by Llama-3.1-8B.
 *   **Grounded Q&A Assistant:** A chatbot that only answers based on *your* uploaded content (RAG).
-*   **User Accounts:** Secure Google OAuth login via Supabase.
+*   **User Accounts:** Sign in with Google.
 
 ## 🛠️ Tech Stack
 *   **Frontend:** Next.js 14, React, Tailwind CSS, React Flow, Zustand, React Query.
 *   **Backend:** FastAPI (Python), NVIDIA NIM API (Llama-3.1-8B, Embeddings), PyMuPDF.
-*   **Database:** Supabase (PostgREST, Auth, Postgres + pgvector).
+*   **Database:** PostgreSQL (no extensions needed).
 
 ## 📦 Getting Started
 
 ### 1. Prerequisites
 *   Node.js (v18+)
-*   Python (3.10+)
-*   Supabase Account
+*   Python (3.11+)
+*   PostgreSQL (14+)
+*   Google OAuth client ID (for sign-in and Drive import)
 *   NVIDIA NIM API Key (or OpenAI/Anthropic with minor config changes)
 
 ### 2. Backend Setup
+The API creates its tables on first start; you only need to create an empty database.
 ```bash
+createdb -U postgres vaultflow
 cd backend
 python -m venv venv
 source venv/bin/activate  # venv\Scripts\activate on Windows
@@ -45,10 +48,17 @@ npm run dev
 ```
 
 ## 🔐 Auth & API Configuration
-VaultFlow.ai requires the following environment variables:
-*   `NVIDIA_API_KEY`: For LLM and Embedding services.
-*   `SUPABASE_URL` & `SUPABASE_SERVICE_KEY`: For database and auth.
-*   `NEXT_PUBLIC_GOOGLE_CLIENT_ID`: For Google OAuth and Picker.
+Backend (`backend/.env`):
+*   `DATABASE_URL`: PostgreSQL connection string.
+*   `NVIDIA_NIM_API_KEY`: For LLM and embedding services.
+*   `GOOGLE_CLIENT_ID`: For verifying Google sign-in.
+
+Frontend (`frontend/.env.local`):
+*   `NEXT_PUBLIC_API_URL`: Backend address, `http://localhost:8001` by default.
+*   `NEXT_PUBLIC_GOOGLE_CLIENT_ID`: Same value as `GOOGLE_CLIENT_ID`.
+*   `NEXT_PUBLIC_GOOGLE_API_KEY`: For the Google Drive picker.
+
+In the Google Cloud console, add `http://localhost:3000` as an authorized JavaScript origin for the client ID.
 
 ## 📄 License
 MIT License. Created by [Ghosty032](https://github.com/Ghosty032).

@@ -3,10 +3,11 @@
 import React from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
-import { LogIn, LogOut, User as UserIcon, Loader2 } from 'lucide-react';
+import GoogleSignInButton from '@/components/GoogleSignInButton';
+import { LogOut, User as UserIcon, Loader2 } from 'lucide-react';
 
 export default function Navbar() {
-  const { user, loading, signInWithGoogle, signOut } = useAuth();
+  const { user, loading, signOut } = useAuth();
 
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 bg-black/40 backdrop-blur-md border-b border-white/10">
@@ -29,9 +30,9 @@ export default function Navbar() {
             ) : user ? (
               <div className="flex items-center space-x-4">
                 <div className="flex items-center space-x-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10">
-                  {user.user_metadata.avatar_url ? (
+                  {user.picture ? (
                     <img 
-                      src={user.user_metadata.avatar_url} 
+                      src={user.picture}
                       alt="Avatar" 
                       className="w-6 h-6 rounded-full border border-white/20"
                     />
@@ -39,7 +40,7 @@ export default function Navbar() {
                     <UserIcon className="w-4 h-4 text-indigo-400" />
                   )}
                   <span className="text-sm font-medium text-zinc-300 hidden sm:block">
-                    {user.user_metadata.full_name || user.email}
+                    {user.name || user.email}
                   </span>
                 </div>
                 <Link 
@@ -57,13 +58,7 @@ export default function Navbar() {
                 </button>
               </div>
             ) : (
-              <button
-                onClick={() => signInWithGoogle()}
-                className="flex items-center space-x-2 px-4 py-2 bg-white text-black rounded-lg font-semibold hover:bg-zinc-200 transition-all duration-200 shadow-lg shadow-white/10"
-              >
-                <LogIn className="w-4 h-4" />
-                <span>Sign In</span>
-              </button>
+              <GoogleSignInButton />
             )}
           </div>
         </div>

@@ -2,7 +2,7 @@
 VaultFlow.ai — FastAPI Main Application
 API gateway for file uploads, link submissions, and session management.
 """
-import asyncio
+from contextlib import asynccontextmanager
 from pathlib import Path
 import io
 from googleapiclient.discovery import build
@@ -13,24 +13,34 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from config import ALLOWED_EXTENSIONS, MAX_FILE_SIZE_MB, MAX_ITEMS_PER_SESSION
+import auth
+from auth import get_current_user, require_user
 import database as db
 import parsers
 import embeddings
 import concept_extractor
 import graph_builder
 import roadmap_generator
-from fastapi import Depends, Header
-import httpx
+from fastapi import Depends
 
 # ---------------------------------------------------------------------------
 # App
 # ---------------------------------------------------------------------------
 
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    await db.connect()
+    yield
+    await db.disconnect()
+
+
 app = FastAPI(
     title="VaultFlow.ai API",
     version="0.1.0",
     description="Academic learning roadmap generator — backend API",
+    lifespan=lifespan,
 )
+app.include_router(auth.router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -92,28 +102,6 @@ async def _process_drive_item(item_id: str, file_id: str, access_token: str, fil
         await db.update_item_status(item_id, "done")
     except Exception as e:
         await db.update_item_status(item_id, "error", str(e))
-
-
-# ---------------------------------------------------------------------------
-# Auth Dependency
-# ---------------------------------------------------------------------------
-
-async def get_current_user(authorization: str | None = Header(None)) -> tuple[str | None, str | None]:
-    """
-    Verifies the Supabase access token and returns (user_id, raw_token).
-    Requests without a token are anonymous: (None, None).
-    """
-    if not authorization or not authorization.startswith("Bearer "):
-        return None, None
-    
-    token = authorization.removeprefix("Bearer ").strip()
-    try:
-        user_id = await db.get_verified_user_id(token)
-    except httpx.HTTPError as e:
-        raise HTTPException(status_code=503, detail="Could not verify your login. Please try again.") from e
-    if not user_id:
-        raise HTTPException(status_code=401, detail="Your login is invalid or has expired. Please sign in again.")
-    return user_id, token
 
 
 # ---------------------------------------------------------------------------
@@ -211,11 +199,10 @@ async def upload_files(
     background_tasks: BackgroundTasks,
     files: list[UploadFile] = File(...),
     session_id: str | None = None,
-    auth: tuple[str | None, str | None] = Depends(get_current_user),
+    user: dict | None = Depends(get_current_user),
 ):
-    user_id, token = auth
     if not session_id:
-        session = await db.create_session(user_id=user_id, auth_token=token)
+        session = await db.create_session(user_id=user["id"] if user else None)
         session_id = session["id"]
     # Validate file types
     for f in files:
@@ -281,12 +268,11 @@ async def upload_links(
 async def upload_drive(
     background_tasks: BackgroundTasks,
     request: DriveRequest,
-    auth: tuple[str | None, str | None] = Depends(get_current_user),
+    user: dict | None = Depends(get_current_user),
 ):
     """Accept a Google Drive file ID + token and queue for download/parsing."""
-    user_id, token = auth
     if not request.session_id:
-        session = await db.create_session(user_id=user_id, auth_token=token)
+        session = await db.create_session(user_id=user["id"] if user else None)
         sid = session["id"]
     else:
         sid = request.session_id
@@ -296,7 +282,6 @@ async def upload_drive(
         item_type="google_drive",
         original_name=request.file_name,
         drive_file_id=request.file_id,
-        auth_token=token
     )
     
     background_tasks.add_task(
@@ -471,9 +456,8 @@ async def get_session_graph(session_id: str):
 @app.post("/roadmap/{session_id}")
 async def generate_session_roadmap(
     session_id: str,
-    auth: tuple[str | None, str | None] = Depends(get_current_user)
+    user: dict | None = Depends(get_current_user),
 ):
-    user_id, token = auth
     # 1. Get NIR chunks
     chunks = await db.get_session_nir_chunks(session_id)
     if not chunks:
@@ -532,7 +516,7 @@ async def generate_session_roadmap(
         roadmap = roadmap_generator.generate_roadmap(graph_data, chunks)
         print(f"[{session_id}] Roadmap generated successfully with {len(roadmap)} steps.")
         # Persist
-        await db.store_roadmap(session_id, roadmap, user_id=user_id, auth_token=token)
+        await db.store_roadmap(session_id, roadmap, user_id=user["id"] if user else None)
     except Exception as e:
         print(f"[{session_id}] Roadmap generation failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -608,16 +592,9 @@ async def qa_stream(session_id: str, q: str):
 
 
 @app.get("/history")
-async def get_history(
-    auth: tuple[str | None, str | None] = Depends(get_current_user)
-):
+async def get_history(user: dict = Depends(require_user)):
     """Retrieve all roadmaps generated by the current user."""
-    user_id, token = auth
-    if not user_id:
-        raise HTTPException(status_code=401, detail="Authentication required for history.")
-    
-    history = await db.get_user_roadmaps(user_id, auth_token=token)
-    return history
+    return await db.get_user_roadmaps(user["id"])
 
 
 @app.get("/health")

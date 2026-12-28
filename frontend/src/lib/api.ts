@@ -10,18 +10,47 @@ const api = axios.create({
   baseURL: API_BASE,
 });
 
-// Attach Supabase token if available
-api.interceptors.request.use(async (config) => {
-  const { supabase } = await import("./supabaseClient");
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+const TOKEN_KEY = "vaultflow_token";
 
-  if (session?.access_token) {
-    config.headers.Authorization = `Bearer ${session.access_token}`;
-  }
+export const getAuthToken = () => localStorage.getItem(TOKEN_KEY);
+
+export function setAuthToken(token: string | null) {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+// Attach the login token if signed in
+api.interceptors.request.use((config) => {
+  const token = getAuthToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
+
+export interface User {
+  id: string;
+  email: string | null;
+  name: string | null;
+  picture: string | null;
+}
+
+/** Exchange a Google credential for a VaultFlow login */
+export async function exchangeGoogleCredential(
+  credential: string
+): Promise<{ token: string; user: User }> {
+  const { data } = await api.post("/auth/google", { credential });
+  return data;
+}
+
+/** Get the signed-in user */
+export async function getCurrentUser(): Promise<User> {
+  const { data } = await api.get("/auth/me");
+  return data;
+}
+
+/** Invalidate the current login token on the server */
+export async function revokeLogin(): Promise<void> {
+  await api.post("/auth/logout");
+}
 
 /** Upload files to the backend */
 export async function uploadFiles(

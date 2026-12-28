@@ -7,7 +7,8 @@ python-dotenv
 httpx
 
 # === Database & Storage ===
-supabase
+asyncpg
+numpy                  # Similarity search over embeddings
 
 # === File Parsers ===
 PyMuPDF<3
@@ -20,7 +21,8 @@ mistletoe
 youtube-transcript-api>=1.2,<2
 beautifulsoup4
 
-# === Google Drive ===
+# === Google Sign-in & Drive ===
+google-auth[requests]
 google-api-python-client
 google-auth-oauthlib
 

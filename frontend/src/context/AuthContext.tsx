@@ -1,14 +1,19 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { User, Session } from '@supabase/supabase-js';
-import { supabase } from '@/lib/supabaseClient';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  type User,
+  exchangeGoogleCredential,
+  getAuthToken,
+  getCurrentUser,
+  revokeLogin,
+  setAuthToken,
+} from '@/lib/api';
 
 interface AuthContextType {
   user: User | null;
-  session: Session | null;
   loading: boolean;
-  signInWithGoogle: () => Promise<void>;
+  signIn: (googleCredential: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -16,51 +21,44 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Restore the previous login, if there is one
   useEffect(() => {
-    // Check active sessions and sets the user
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setUser(session?.user ?? null);
+    if (!getAuthToken()) {
       setLoading(false);
-    });
-
-    // Listen for changes on auth state (logged in, signed out, etc.)
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      setLoading(false);
-    });
-
-    return () => subscription.unsubscribe();
+      return;
+    }
+    getCurrentUser()
+      .then(setUser)
+      .catch((err) => {
+        // Forget the token only if it was rejected, not if the server is unreachable
+        if (err?.response?.status === 401) setAuthToken(null);
+      })
+      .finally(() => setLoading(false));
   }, []);
 
-  const signInWithGoogle = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo: window.location.origin,
-      },
-    });
-    if (error) console.error('Error signing in with Google:', error.message);
-  };
+  const signIn = useCallback(async (googleCredential: string) => {
+    const { token, user } = await exchangeGoogleCredential(googleCredential);
+    setAuthToken(token);
+    setUser(user);
+  }, []);
 
-  const signOut = async () => {
-    const { error } = await supabase.auth.signOut();
-    if (error) console.error('Error signing out:', error.message);
-  };
+  const signOut = useCallback(async () => {
+    try {
+      await revokeLogin();
+    } catch (err) {
+      console.error('Error signing out:', err);
+    }
+    setAuthToken(null);
+    setUser(null);
+  }, []);
 
-  const value = {
-    user,
-    session,
-    loading,
-    signInWithGoogle,
-    signOut,
-  };
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={{ user, loading, signIn, signOut }}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {

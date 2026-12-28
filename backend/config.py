@@ -7,12 +7,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# Supabase
-SUPABASE_URL = os.getenv("SUPABASE_URL", "")
-SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
-SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY", "")
+# PostgreSQL
+DATABASE_URL = os.getenv("DATABASE_URL", "")
 
-# Google Drive
+# Google sign-in and Drive
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY", "")
 GOOGLE_DRIVE_SCOPE = os.getenv("GOOGLE_DRIVE_SCOPE", "https://www.googleapis.com/auth/drive.readonly")
@@ -27,6 +25,7 @@ NVIDIA_LLM_MODEL = os.getenv("NVIDIA_LLM_MODEL", "meta/llama-3.1-8b-instruct")
 MAX_FILE_SIZE_MB = int(os.getenv("MAX_FILE_SIZE_MB", "200"))
 MAX_ITEMS_PER_SESSION = int(os.getenv("MAX_ITEMS_PER_SESSION", "20"))
 SESSION_TTL_HOURS = int(os.getenv("SESSION_TTL_HOURS", "1"))
+LOGIN_TTL_DAYS = int(os.getenv("LOGIN_TTL_DAYS", "30"))
 
 # Allowed file types
 ALLOWED_EXTENSIONS = {"pdf", "docx", "pptx", "vtt", "srt", "md"}

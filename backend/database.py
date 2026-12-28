@@ -1,44 +1,103 @@
 """
-VaultFlow.ai — Supabase Database Client
-Provides helper functions for sessions, items, and NIR chunks.
+VaultFlow.ai — PostgreSQL Database Client
+Connection pool plus helper functions for users, sessions, items, chunks and roadmaps.
 """
-import httpx
-from config import SUPABASE_URL, SUPABASE_SERVICE_KEY
+import json
+from datetime import datetime
+from pathlib import Path
 
-def get_headers(token: str | None = None) -> dict:
-    """Returns headers with either a user token or the service key."""
-    auth_val = f"Bearer {token}" if token else f"Bearer {SUPABASE_SERVICE_KEY}"
-    return {
-        "apikey": SUPABASE_SERVICE_KEY,
-        "Authorization": auth_val,
-        "Content-Type": "application/json",
-        "Prefer": "return=representation",
-    }
+import asyncpg
+import numpy as np
 
-BASE = f"{SUPABASE_URL}/rest/v1"
+from config import DATABASE_URL
 
+_pool: asyncpg.Pool | None = None
 
-async def get_verified_user_id(token: str) -> str | None:
-    """Ask Supabase Auth who a token belongs to. Returns None if it rejects the token."""
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(f"{SUPABASE_URL}/auth/v1/user", headers=get_headers(token))
-        if resp.status_code in (401, 403):
-            return None
-        resp.raise_for_status()
-        return resp.json().get("id")
+# Everything except the embedding, which is binary and only needed for search
+CHUNK_COLUMNS = (
+    "c.chunk_id, c.item_id, c.source_ref, c.source_type, c.pointer, "
+    "c.text_content, c.heading_level, c.sequence_index"
+)
 
 
-async def create_session(user_id: str | None = None, auth_token: str | None = None) -> dict:
+async def _init_connection(conn: asyncpg.Connection) -> None:
+    """Return UUIDs as strings and JSONB as Python objects."""
+    await conn.set_type_codec("uuid", schema="pg_catalog", encoder=str, decoder=str)
+    await conn.set_type_codec("jsonb", schema="pg_catalog", encoder=json.dumps, decoder=json.loads)
+
+
+async def connect() -> None:
+    """Open the connection pool and make sure the tables exist."""
+    global _pool
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is not set. Add it to backend/.env (see backend/.env.example).")
+    _pool = await asyncpg.create_pool(DATABASE_URL, init=_init_connection, min_size=1)
+    await _pool.execute((Path(__file__).parent / "schema.sql").read_text(encoding="utf-8"))
+
+
+async def disconnect() -> None:
+    global _pool
+    if _pool:
+        await _pool.close()
+        _pool = None
+
+
+def _db() -> asyncpg.Pool:
+    if _pool is None:
+        raise RuntimeError("Database is not connected.")
+    return _pool
+
+
+# ---------------------------------------------------------------------------
+# Users and login tokens
+# ---------------------------------------------------------------------------
+
+async def upsert_user(google_sub: str, email: str | None, name: str | None, picture: str | None) -> dict:
+    """Create the user on first sign-in, or refresh their profile."""
+    row = await _db().fetchrow(
+        """
+        INSERT INTO users (google_sub, email, name, picture) VALUES ($1, $2, $3, $4)
+        ON CONFLICT (google_sub) DO UPDATE
+            SET email = EXCLUDED.email, name = EXCLUDED.name, picture = EXCLUDED.picture
+        RETURNING id, email, name, picture
+        """,
+        google_sub, email, name, picture,
+    )
+    return dict(row)
+
+
+async def store_login_token(token_hash: str, user_id: str, expires_at: datetime) -> None:
+    """Save a login token, clearing out expired ones."""
+    await _db().execute("DELETE FROM login_tokens WHERE expires_at < now()")
+    await _db().execute(
+        "INSERT INTO login_tokens (token_hash, user_id, expires_at) VALUES ($1, $2, $3)",
+        token_hash, user_id, expires_at,
+    )
+
+
+async def get_user_by_token(token_hash: str) -> dict | None:
+    row = await _db().fetchrow(
+        """
+        SELECT u.id, u.email, u.name, u.picture
+        FROM login_tokens t JOIN users u ON u.id = t.user_id
+        WHERE t.token_hash = $1 AND t.expires_at > now()
+        """,
+        token_hash,
+    )
+    return dict(row) if row else None
+
+
+async def delete_login_token(token_hash: str) -> None:
+    await _db().execute("DELETE FROM login_tokens WHERE token_hash = $1", token_hash)
+
+
+# ---------------------------------------------------------------------------
+# Sessions and items
+# ---------------------------------------------------------------------------
+
+async def create_session(user_id: str | None = None) -> dict:
     """Create a new session and return its row."""
-    payload = {"user_id": user_id} if user_id else {}
-    async with httpx.AsyncClient() as client:
-        resp = await client.post(
-            f"{BASE}/sessions", 
-            headers=get_headers(auth_token), 
-            json=payload
-        )
-        resp.raise_for_status()
-        return resp.json()[0]
+    return dict(await _db().fetchrow("INSERT INTO sessions (user_id) VALUES ($1) RETURNING *", user_id))
 
 
 async def create_item(
@@ -47,244 +106,163 @@ async def create_item(
     original_name: str,
     file_type: str | None = None,
     drive_file_id: str | None = None,
-    auth_token: str | None = None,
 ) -> dict:
     """Insert an item row and return it."""
-    payload = {
-        "session_id": session_id,
-        "item_type": item_type,
-        "original_name": original_name,
-        "file_type": file_type,
-        "drive_file_id": drive_file_id,
-    }
-    async with httpx.AsyncClient() as client:
-        resp = await client.post(
-            f"{BASE}/items", 
-            headers=get_headers(auth_token), 
-            json=payload
-        )
-        resp.raise_for_status()
-        return resp.json()[0]
+    row = await _db().fetchrow(
+        """
+        INSERT INTO items (session_id, item_type, original_name, file_type, drive_file_id)
+        VALUES ($1, $2, $3, $4, $5) RETURNING *
+        """,
+        session_id, item_type, original_name, file_type, drive_file_id,
+    )
+    return dict(row)
 
 
 async def update_item_status(item_id: str, status: str, error_message: str | None = None) -> None:
     """Update an item's processing status."""
-    payload: dict = {"status": status}
-    if error_message:
-        payload["error_message"] = error_message
-    async with httpx.AsyncClient() as client:
-        resp = await client.patch(
-            f"{BASE}/items?id=eq.{item_id}",
-            headers=get_headers(),
-            json=payload,
-        )
-        resp.raise_for_status()
-
-
-async def insert_nir_chunks(chunks: list[dict]) -> None:
-    """Bulk-insert NIR chunks."""
-    if not chunks:
-        return
-    async with httpx.AsyncClient() as client:
-        resp = await client.post(f"{BASE}/nir_chunks", headers=get_headers(), json=chunks)
-        resp.raise_for_status()
+    await _db().execute(
+        "UPDATE items SET status = $2, error_message = COALESCE($3, error_message) WHERE id = $1",
+        item_id, status, error_message,
+    )
 
 
 async def get_session_items(session_id: str) -> list[dict]:
     """Get all items for a session."""
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(
-            f"{BASE}/items?session_id=eq.{session_id}&order=submitted_at.asc",
-            headers=get_headers(),
-        )
-        resp.raise_for_status()
-        return resp.json()
+    rows = await _db().fetch("SELECT * FROM items WHERE session_id = $1 ORDER BY submitted_at", session_id)
+    return [dict(r) for r in rows]
 
 
 async def get_item(item_id: str) -> dict | None:
     """Get a single item by ID."""
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(f"{BASE}/items?id=eq.{item_id}", headers=get_headers())
-        resp.raise_for_status()
-        rows = resp.json()
-        return rows[0] if rows else None
+    row = await _db().fetchrow("SELECT * FROM items WHERE id = $1", item_id)
+    return dict(row) if row else None
+
+
+# ---------------------------------------------------------------------------
+# NIR chunks and embeddings
+# ---------------------------------------------------------------------------
+
+async def insert_nir_chunks(chunks: list[dict]) -> None:
+    """Bulk-insert NIR chunks."""
+    await _db().executemany(
+        """
+        INSERT INTO nir_chunks
+            (chunk_id, item_id, source_ref, source_type, pointer, text_content, heading_level, sequence_index)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        """,
+        [
+            (
+                c["chunk_id"], c["item_id"], c["source_ref"], c["source_type"], c["pointer"],
+                c["text_content"].replace("\x00", ""),  # PostgreSQL text can't hold NUL, which some PDFs contain
+                c["heading_level"], c["sequence_index"],
+            )
+            for c in chunks
+        ],
+    )
 
 
 async def get_session_nir_chunks(session_id: str) -> list[dict]:
     """Get all NIR chunks for a session (via item join)."""
-    async with httpx.AsyncClient() as client:
-        # First get item IDs for this session
-        items = await get_session_items(session_id)
-        item_ids = [item["id"] for item in items]
-        if not item_ids:
-            return []
-        # Fetch all chunks for those items
-        ids_filter = ",".join(item_ids)
-        resp = await client.get(
-            f"{BASE}/nir_chunks?item_id=in.({ids_filter})&order=sequence_index.asc",
-            headers=get_headers(),
-        )
-        resp.raise_for_status()
-        return resp.json()
-
-
-# ---------------------------------------------------------------------------
-# Vector / Embedding operations
-# ---------------------------------------------------------------------------
-
-async def update_chunk_embedding(chunk_id: str, embedding: list[float]) -> None:
-    """Store an embedding vector for a single NIR chunk."""
-    # pgvector expects the vector as a string like '[0.1, 0.2, ...]'
-    vec_str = f"[{','.join(str(v) for v in embedding)}]"
-    async with httpx.AsyncClient() as client:
-        resp = await client.patch(
-            f"{BASE}/nir_chunks?chunk_id=eq.{chunk_id}",
-            headers=get_headers(),
-            json={"embedding": vec_str},
-        )
-        resp.raise_for_status()
+    rows = await _db().fetch(
+        f"""
+        SELECT {CHUNK_COLUMNS} FROM nir_chunks c JOIN items i ON i.id = c.item_id
+        WHERE i.session_id = $1 ORDER BY c.sequence_index, i.submitted_at
+        """,
+        session_id,
+    )
+    return [dict(r) for r in rows]
 
 
 async def get_chunks_without_embeddings(item_id: str) -> list[dict]:
     """Get all NIR chunks for an item that don't have embeddings yet."""
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(
-            f"{BASE}/nir_chunks?item_id=eq.{item_id}&embedding=is.null&order=sequence_index.asc",
-            headers=get_headers(),
-        )
-        resp.raise_for_status()
-        return resp.json()
+    rows = await _db().fetch(
+        f"SELECT {CHUNK_COLUMNS} FROM nir_chunks c WHERE c.item_id = $1 AND c.embedding IS NULL ORDER BY c.sequence_index",
+        item_id,
+    )
+    return [dict(r) for r in rows]
 
 
-async def semantic_search(
-    session_id: str, query_embedding: list[float], top_n: int = 10
-) -> list[dict]:
+async def update_chunk_embedding(chunk_id: str, embedding: list[float]) -> None:
+    """Store an embedding vector for a single NIR chunk."""
+    await _db().execute(
+        "UPDATE nir_chunks SET embedding = $2 WHERE chunk_id = $1",
+        chunk_id, np.asarray(embedding, dtype=np.float32).tobytes(),
+    )
+
+
+async def semantic_search(session_id: str, query_embedding: list[float], top_n: int = 10) -> list[dict]:
     """
-    Perform cosine similarity search across a session's NIR chunks.
-    Calls a Supabase RPC function for vector similarity.
+    Return the session's chunks most similar to the query, best first.
+    Compared here rather than in SQL so PostgreSQL doesn't need the pgvector
+    extension; a session is at most a few thousand chunks.
     """
-    # Get item IDs for the session
-    items = await get_session_items(session_id)
-    item_ids = [item["id"] for item in items]
-    if not item_ids:
+    rows = await _db().fetch(
+        f"""
+        SELECT {CHUNK_COLUMNS}, c.embedding FROM nir_chunks c JOIN items i ON i.id = c.item_id
+        WHERE i.session_id = $1 AND c.embedding IS NOT NULL
+        """,
+        session_id,
+    )
+    if not rows:
         return []
 
-    vec_str = f"[{','.join(str(v) for v in query_embedding)}]"
-    async with httpx.AsyncClient() as client:
-        resp = await client.post(
-            f"{SUPABASE_URL}/rest/v1/rpc/match_nir_chunks",
-            headers=get_headers(),
-            json={
-                "query_embedding": vec_str,
-                "match_count": top_n,
-                "session_item_ids": item_ids,
-            },
-        )
-        resp.raise_for_status()
-        return resp.json()
+    vectors = np.stack([np.frombuffer(r["embedding"], dtype=np.float32) for r in rows])
+    query = np.asarray(query_embedding, dtype=np.float32)
+    norms = np.linalg.norm(vectors, axis=1) * np.linalg.norm(query)
+    scores = vectors @ query / np.where(norms == 0, 1, norms)
+
+    results = []
+    for i in np.argsort(-scores)[:top_n]:
+        chunk = dict(rows[i])
+        del chunk["embedding"]
+        results.append({**chunk, "similarity": float(scores[i])})
+    return results
 
 
 # ---------------------------------------------------------------------------
-# Concept Graph operations
+# Concept graphs
 # ---------------------------------------------------------------------------
 
-async def insert_concept_edges(
-    session_id: str, edges: list[dict], concepts: list[dict]
-) -> None:
-    """Store the concept graph for a session."""
-    import json as _json
-
-    payload = {
-        "session_id": session_id,
-        "concepts": _json.dumps(concepts),
-        "edges": _json.dumps(edges),
-    }
-    async with httpx.AsyncClient() as client:
-        # Upsert: delete old graph if exists, insert new
-        await client.delete(
-            f"{BASE}/concept_graphs?session_id=eq.{session_id}",
-            headers=get_headers(),
-        )
-        resp = await client.post(
-            f"{BASE}/concept_graphs",
-            headers=get_headers(),
-            json=payload,
-        )
-        resp.raise_for_status()
+async def insert_concept_edges(session_id: str, edges: list[dict], concepts: list[dict]) -> None:
+    """Store the concept graph for a session, replacing any earlier one."""
+    await _db().execute(
+        """
+        INSERT INTO concept_graphs (session_id, concepts, edges) VALUES ($1, $2, $3)
+        ON CONFLICT (session_id) DO UPDATE SET concepts = EXCLUDED.concepts, edges = EXCLUDED.edges
+        """,
+        session_id, concepts, edges,
+    )
 
 
 async def get_concept_graph(session_id: str) -> dict | None:
     """Retrieve the stored concept graph for a session."""
-    import json as _json
-
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(
-            f"{BASE}/concept_graphs?session_id=eq.{session_id}",
-            headers=get_headers(),
-        )
-        resp.raise_for_status()
-        rows = resp.json()
-        if not rows:
-            return None
-        row = rows[0]
-        return {
-            "concepts": _json.loads(row["concepts"]) if isinstance(row["concepts"], str) else row["concepts"],
-            "edges": _json.loads(row["edges"]) if isinstance(row["edges"], str) else row["edges"],
-        }
+    row = await _db().fetchrow("SELECT concepts, edges FROM concept_graphs WHERE session_id = $1", session_id)
+    return dict(row) if row else None
 
 
 # ---------------------------------------------------------------------------
-# Roadmap operations
+# Roadmaps
 # ---------------------------------------------------------------------------
 
-async def store_roadmap(session_id: str, steps: list[dict], user_id: str | None = None, auth_token: str | None = None) -> None:
-    """Persist a generated roadmap as JSONB."""
-    payload = {
-        "session_id": session_id,
-        "steps": steps,
-        "user_id": user_id
-    }
-    async with httpx.AsyncClient() as client:
-        resp = await client.post(
-            f"{BASE}/roadmaps",
-            headers=get_headers(auth_token),
-            json=payload,
-        )
-        resp.raise_for_status()
-
-
-def _parse_steps(raw: list | str | None) -> list[dict]:
-    """Return roadmap steps as a list, whether stored as JSONB or a JSON string."""
-    import json as _json
-
-    return (_json.loads(raw) if isinstance(raw, str) else raw) or []
-
-
-def _newest_first(rows: list[dict]) -> list[dict]:
-    return sorted(rows, key=lambda r: r.get("created_at") or "", reverse=True)
+async def store_roadmap(session_id: str, steps: list[dict], user_id: str | None = None) -> None:
+    """Persist a generated roadmap."""
+    await _db().execute(
+        "INSERT INTO roadmaps (session_id, user_id, steps) VALUES ($1, $2, $3)",
+        session_id, user_id, steps,
+    )
 
 
 async def get_roadmap(session_id: str) -> list[dict] | None:
     """Retrieve the steps of a session's most recent roadmap."""
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(
-            f"{BASE}/roadmaps?session_id=eq.{session_id}",
-            headers=get_headers(),
-        )
-        resp.raise_for_status()
-        rows = resp.json()
-        if not rows:
-            return None
-        return _parse_steps(_newest_first(rows)[0].get("steps"))
+    return await _db().fetchval(
+        "SELECT steps FROM roadmaps WHERE session_id = $1 ORDER BY created_at DESC LIMIT 1", session_id
+    )
 
 
-async def get_user_roadmaps(user_id: str, auth_token: str | None = None) -> list[dict]:
-    """Retrieve all of a user's roadmaps, newest first. user_id must already be verified."""
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(
-            f"{BASE}/roadmaps",
-            params={"user_id": f"eq.{user_id}"},
-            headers=get_headers(auth_token),
-        )
-        resp.raise_for_status()
-        return [{**row, "steps": _parse_steps(row.get("steps"))} for row in _newest_first(resp.json())]
+async def get_user_roadmaps(user_id: str) -> list[dict]:
+    """Retrieve all of a user's roadmaps, newest first."""
+    rows = await _db().fetch(
+        "SELECT id, session_id, steps, created_at FROM roadmaps WHERE user_id = $1 ORDER BY created_at DESC",
+        user_id,
+    )
+    return [dict(r) for r in rows]

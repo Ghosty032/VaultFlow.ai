@@ -1,9 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-
-const GOOGLE_API_URL = 'https://apis.google.com/js/api.js';
-const G_AUTH_URL = 'https://accounts.google.com/gsi/client';
+import { GOOGLE_API_URL, GOOGLE_IDENTITY_URL, loadScript } from '@/lib/google';
 
 interface UseGooglePickerProps {
   apiKey: string;
@@ -16,24 +14,9 @@ export function useGooglePicker({ apiKey, clientId, onSelect }: UseGooglePickerP
   const [accessToken, setAccessToken] = useState<string | null>(null);
 
   useEffect(() => {
-    // Load Google API scripts
-    const loadScripts = async () => {
-      const scriptApi = document.createElement('script');
-      scriptApi.src = GOOGLE_API_URL;
-      scriptApi.async = true;
-      scriptApi.defer = true;
-      document.body.appendChild(scriptApi);
-
-      const scriptGsi = document.createElement('script');
-      scriptGsi.src = G_AUTH_URL;
-      scriptGsi.async = true;
-      scriptGsi.defer = true;
-      document.body.appendChild(scriptGsi);
-
-      scriptApi.onload = () => setIsLoaded(true);
-    };
-
-    loadScripts();
+    Promise.all([loadScript(GOOGLE_API_URL), loadScript(GOOGLE_IDENTITY_URL)])
+      .then(() => setIsLoaded(true))
+      .catch((err) => console.error('Google Drive import unavailable:', err));
   }, []);
 
   const handleOpenPicker = () => {
@@ -82,51 +65,4 @@ export function useGooglePicker({ apiKey, clientId, onSelect }: UseGooglePickerP
   };
 
   return { isLoaded, openPicker: handleOpenPicker };
-}
-
-// Minimal types for the parts of the Google APIs used above
-interface TokenResponse {
-  access_token: string;
-  error?: string;
-}
-
-interface PickerResponse {
-  action: string;
-  docs: { id: string; name: string }[];
-}
-
-interface PickerView {
-  setMimeTypes(mimeTypes: string): void;
-}
-
-interface PickerBuilder {
-  enableFeature(feature: string): PickerBuilder;
-  setAppId(appId: string): PickerBuilder;
-  setOAuthToken(token: string): PickerBuilder;
-  addView(view: PickerView): PickerBuilder;
-  setDeveloperKey(key: string): PickerBuilder;
-  setCallback(callback: (data: PickerResponse) => void): PickerBuilder;
-  build(): { setVisible(visible: boolean): void };
-}
-
-declare global {
-  const google: {
-    accounts: {
-      oauth2: {
-        initTokenClient(config: {
-          client_id: string;
-          scope: string;
-          callback: (response: TokenResponse) => void;
-        }): { requestAccessToken(): void };
-      };
-    };
-    picker: {
-      View: new (viewId: string) => PickerView;
-      ViewId: { DOCS: string };
-      PickerBuilder: new () => PickerBuilder;
-      Feature: { NAV_HIDDEN: string; MULTISELECT_ENABLED: string };
-      Action: { PICKED: string };
-    };
-  };
-  const gapi: { load(library: string, callback: () => void): void };
 }
