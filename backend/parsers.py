@@ -155,19 +155,9 @@ def parse_pptx(file_bytes: bytes, filename: str, item_id: str) -> list[dict]:
 
 def parse_vtt(file_bytes: bytes, filename: str, item_id: str) -> list[dict]:
     """Parse VTT/SRT captions into timestamped chunks."""
-    text_content = file_bytes.decode("utf-8", errors="replace")
-
-    # webvtt expects a file-like object or path; write to a StringIO wrapper
-    # We create a temporary buffer
-    buffer = io.StringIO(text_content)
-
-    # webvtt-py can read from a buffer if we use read()
-    try:
-        captions = webvtt.read_buffer(buffer)
-    except Exception:
-        # Fallback: try parsing as SRT by converting to VTT format
-        buffer.seek(0)
-        captions = webvtt.read_buffer(buffer)
+    text_content = file_bytes.decode("utf-8-sig", errors="replace")
+    caption_format = "srt" if filename.lower().endswith(".srt") else "vtt"
+    captions = webvtt.from_buffer(io.StringIO(text_content), format=caption_format)
 
     chunks: list[dict] = []
     for seq, caption in enumerate(captions):
@@ -263,7 +253,7 @@ def parse_youtube(url: str, item_id: str) -> list[dict]:
     if not video_id:
         raise ValueError(f"Could not extract YouTube video ID from: {url}")
 
-    transcript = YouTubeTranscriptApi.get_transcript(video_id)
+    transcript = YouTubeTranscriptApi().fetch(video_id).to_raw_data()
     chunks: list[dict] = []
 
     # Group captions into ~30-second windows for meaningful chunks

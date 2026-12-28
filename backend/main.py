@@ -20,7 +20,7 @@ import concept_extractor
 import graph_builder
 import roadmap_generator
 from fastapi import Depends, Header
-import jwt  # PyJWT
+import httpx
 
 # ---------------------------------------------------------------------------
 # App
@@ -100,20 +100,20 @@ async def _process_drive_item(item_id: str, file_id: str, access_token: str, fil
 
 async def get_current_user(authorization: str | None = Header(None)) -> tuple[str | None, str | None]:
     """
-    Extracts user_id (sub) from Supabase JWT.
-    Returns (user_id, raw_token).
+    Verifies the Supabase access token and returns (user_id, raw_token).
+    Requests without a token are anonymous: (None, None).
     """
     if not authorization or not authorization.startswith("Bearer "):
         return None, None
     
-    token = authorization.split(" ")[1]
+    token = authorization.removeprefix("Bearer ").strip()
     try:
-        # We don't verify the signature here because Supabase does it at the DB level
-        # but we decode it to get the 'sub' (User ID) for our logic.
-        payload = jwt.decode(token, options={"verify_signature": False})
-        return payload.get("sub"), token
-    except Exception:
-        return None, None
+        user_id = await db.get_verified_user_id(token)
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=503, detail="Could not verify your login. Please try again.") from e
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Your login is invalid or has expired. Please sign in again.")
+    return user_id, token
 
 
 # ---------------------------------------------------------------------------
@@ -545,16 +545,12 @@ async def generate_session_roadmap(
 
 
 @app.get("/roadmap/{session_id}")
-async def get_session_roadmap(
-    session_id: str,
-    auth: tuple[str | None, str | None] = Depends(get_current_user)
-):
-    user_id, token = auth
-    roadmap = await db.get_roadmap(session_id, user_id=user_id, auth_token=token)
+async def get_session_roadmap(session_id: str):
+    roadmap = await db.get_roadmap(session_id)
     if not roadmap:
         raise HTTPException(
             status_code=404,
-            detail="No roadmap found or unauthorized access.",
+            detail="No roadmap found.",
         )
     graph_raw = await db.get_concept_graph(session_id)
     

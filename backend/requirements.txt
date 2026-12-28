@@ -10,14 +10,14 @@ httpx
 supabase
 
 # === File Parsers ===
-PyMuPDF
+PyMuPDF<3
 python-docx
 python-pptx
-webvtt-py
+webvtt-py>=1.0,<2
 mistletoe
 
 # === Link Ingestion ===
-youtube-transcript-api
+youtube-transcript-api>=1.2,<2
 beautifulsoup4
 
 # === Google Drive ===
@@ -27,10 +27,10 @@ google-auth-oauthlib
 # === AI / LLM (Phase 2+) === 
 # anthropic              # Claude API — uncomment when needed
 # sentence-transformers  # Local embeddings — uncomment when needed
-# openai                 # OpenAI embeddings — uncomment when needed 
+openai<4               # Client for the NVIDIA NIM API
 
 # === Graph (Phase 3) ===
-# networkx               # Prerequisite graph — uncomment when needed
+networkx>=3,<4         # Prerequisite graph
 
 # === Task Queue (Phase 2+ if needed)(Optional)===
 # celery                 # Distributed tasks — uncomment when needed

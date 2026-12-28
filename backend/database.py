@@ -18,6 +18,16 @@ def get_headers(token: str | None = None) -> dict:
 BASE = f"{SUPABASE_URL}/rest/v1"
 
 
+async def get_verified_user_id(token: str) -> str | None:
+    """Ask Supabase Auth who a token belongs to. Returns None if it rejects the token."""
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(f"{SUPABASE_URL}/auth/v1/user", headers=get_headers(token))
+        if resp.status_code in (401, 403):
+            return None
+        resp.raise_for_status()
+        return resp.json().get("id")
+
+
 async def create_session(user_id: str | None = None, auth_token: str | None = None) -> dict:
     """Create a new session and return its row."""
     payload = {"user_id": user_id} if user_id else {}
@@ -243,10 +253,19 @@ async def store_roadmap(session_id: str, steps: list[dict], user_id: str | None 
         resp.raise_for_status()
 
 
-async def get_roadmap(session_id: str) -> list[dict] | None:
-    """Retrieve stored roadmap steps."""
+def _parse_steps(raw: list | str | None) -> list[dict]:
+    """Return roadmap steps as a list, whether stored as JSONB or a JSON string."""
     import json as _json
 
+    return (_json.loads(raw) if isinstance(raw, str) else raw) or []
+
+
+def _newest_first(rows: list[dict]) -> list[dict]:
+    return sorted(rows, key=lambda r: r.get("created_at") or "", reverse=True)
+
+
+async def get_roadmap(session_id: str) -> list[dict] | None:
+    """Retrieve the steps of a session's most recent roadmap."""
     async with httpx.AsyncClient() as client:
         resp = await client.get(
             f"{BASE}/roadmaps?session_id=eq.{session_id}",
@@ -256,5 +275,16 @@ async def get_roadmap(session_id: str) -> list[dict] | None:
         rows = resp.json()
         if not rows:
             return None
-        raw = rows[0].get("steps", "[]")
-        return _json.loads(raw) if isinstance(raw, str) else raw
+        return _parse_steps(_newest_first(rows)[0].get("steps"))
+
+
+async def get_user_roadmaps(user_id: str, auth_token: str | None = None) -> list[dict]:
+    """Retrieve all of a user's roadmaps, newest first. user_id must already be verified."""
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(
+            f"{BASE}/roadmaps",
+            params={"user_id": f"eq.{user_id}"},
+            headers=get_headers(auth_token),
+        )
+        resp.raise_for_status()
+        return [{**row, "steps": _parse_steps(row.get("steps"))} for row in _newest_first(resp.json())]

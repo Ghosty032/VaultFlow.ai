@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { getSessionStatus, getSessionFacts } from "@/lib/api";
 import { SEED_FACTS } from "@/lib/facts";
+import { useUploadStore } from "@/lib/store";
 
 // ────────────────────────────────────────────────────────────────
 // Status labels that cycle as processing progresses
@@ -159,6 +160,7 @@ export default function ProcessingPage() {
   const params = useParams();
   const router = useRouter();
   const sessionId = params.sessionId as string;
+  const clearAll = useUploadStore((s) => s.clearAll);
 
   // ─── Facts state ───
   const [facts, setFacts] = useState<string[]>(SEED_FACTS);
@@ -212,6 +214,8 @@ export default function ProcessingPage() {
     }
 
     setVisualPercent((prev) => {
+      // Polling stops changing sessionData once finished, so don't ease the last step
+      if (realPercent === 100) return 100;
       // Never go backwards, and smooth the jump
       const target = Math.max(prev, realPercent);
       return prev + (target - prev) * 0.3;
@@ -237,6 +241,17 @@ export default function ProcessingPage() {
   }, [sessionData, sessionId, router]);
 
   const isDone = sessionData?.status === "done";
+  const hasErrors = sessionData?.status === "done_with_errors";
+  const failedItems: { id: string; original_name: string; error_message?: string }[] = hasErrors
+    ? sessionData.items.filter((i: { status: string }) => i.status === "error")
+    : [];
+  const canContinue = isDone || (hasErrors && sessionData.done > 0);
+  const allFailed = hasErrors && !canContinue;
+
+  const handleStartOver = () => {
+    clearAll();
+    router.push("/");
+  };
 
   return (
     <main className="min-h-screen bg-[#0a0a0f] text-white flex items-center justify-center">
@@ -255,25 +270,35 @@ export default function ProcessingPage() {
 
         {/* Status label */}
         <p className="text-sm font-medium text-gray-400 animate-fade-in">
-          {isDone ? "✨ Your roadmap is ready!" : statusLabel}
+          {isDone
+            ? "✨ Your materials are ready!"
+            : hasErrors
+            ? canContinue
+              ? "Some of your materials couldn't be processed."
+              : "None of your materials could be processed."
+            : statusLabel}
         </p>
 
         {/* Progress ring */}
-        <div className="flex justify-center">
-          <ProgressRing percent={visualPercent} />
-        </div>
+        {!allFailed && (
+          <div className="flex justify-center">
+            <ProgressRing percent={visualPercent} />
+          </div>
+        )}
 
         {/* Progress bar */}
-        <div className="w-full h-2 bg-white/10 rounded-full overflow-hidden">
-          <div
-            className={`h-full rounded-full transition-all duration-700 ease-out ${
-              isDone
-                ? "bg-emerald-500"
-                : "bg-gradient-to-r from-indigo-500 to-purple-500"
-            }`}
-            style={{ width: `${Math.min(visualPercent, 100)}%` }}
-          />
-        </div>
+        {!allFailed && (
+          <div className="w-full h-2 bg-white/10 rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-700 ease-out ${
+                isDone
+                  ? "bg-emerald-500"
+                  : "bg-gradient-to-r from-indigo-500 to-purple-500"
+              }`}
+              style={{ width: `${Math.min(visualPercent, 100)}%` }}
+            />
+          </div>
+        )}
 
         {/* File status pills */}
         {sessionData?.items && (
@@ -284,11 +309,23 @@ export default function ProcessingPage() {
           </div>
         )}
 
+        {/* Failed items */}
+        {failedItems.length > 0 && (
+          <div className="px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/20 text-left text-sm text-red-300 space-y-2">
+            {failedItems.map((item) => (
+              <p key={item.id} className="break-words">
+                <span className="font-medium">{item.original_name}</span>
+                {item.error_message ? `: ${item.error_message}` : ""}
+              </p>
+            ))}
+          </div>
+        )}
+
         {/* Facts card */}
         <FactsCard facts={facts} activeIndex={factIndex} />
 
         {/* Done CTA */}
-        {isDone && (
+        {canContinue && (
           <button
             onClick={() => router.push(`/roadmap/${sessionId}`)}
             className="
@@ -300,8 +337,17 @@ export default function ProcessingPage() {
               animate-fade-in
             "
           >
-            View Your Roadmap
+            {hasErrors ? "Continue Without Them" : "View Your Roadmap"}
             <ChevronRight className="w-5 h-5" />
+          </button>
+        )}
+
+        {hasErrors && (
+          <button
+            onClick={handleStartOver}
+            className="block mx-auto text-sm text-gray-400 hover:text-white transition-colors"
+          >
+            Start over with new materials
           </button>
         )}
       </div>
