@@ -121,8 +121,16 @@ export async function searchChunks(sessionId: string, query: string) {
   });
   return data;
 }
+
+export interface RoadmapHistoryItem {
+  id: string;
+  session_id: string;
+  created_at: string;
+  steps: unknown[];
+}
+
 /** Get user roadmap history */
-export async function getHistory(): Promise<any[]> {
+export async function getHistory(): Promise<RoadmapHistoryItem[]> {
   const { data } = await api.get("/history");
   return data;
 }

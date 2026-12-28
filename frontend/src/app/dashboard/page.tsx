@@ -3,15 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
-import { getHistory } from '@/lib/api';
+import { getHistory, type RoadmapHistoryItem } from '@/lib/api';
 import { Loader2, Calendar, Layout, ArrowRight, BookOpen } from 'lucide-react';
-
-interface RoadmapHistoryItem {
-  id: string;
-  session_id: string;
-  created_at: string;
-  steps: any[];
-}
 
 export default function DashboardPage() {
   const { user, loading: authLoading } = useAuth();

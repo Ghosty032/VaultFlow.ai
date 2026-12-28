@@ -42,7 +42,7 @@ export function useGooglePicker({ apiKey, clientId, onSelect }: UseGooglePickerP
       const client = google.accounts.oauth2.initTokenClient({
         client_id: clientId,
         scope: 'https://www.googleapis.com/auth/drive.readonly',
-        callback: (response: any) => {
+        callback: (response) => {
           if (response.error !== undefined) {
             throw response;
           }
@@ -70,7 +70,7 @@ export function useGooglePicker({ apiKey, clientId, onSelect }: UseGooglePickerP
         .setOAuthToken(token)
         .addView(view)
         .setDeveloperKey(apiKey)
-        .setCallback((data: any) => {
+        .setCallback((data) => {
           if (data.action === google.picker.Action.PICKED) {
             const doc = data.docs[0];
             onSelect(doc.id, token, doc.name);
@@ -84,8 +84,49 @@ export function useGooglePicker({ apiKey, clientId, onSelect }: UseGooglePickerP
   return { isLoaded, openPicker: handleOpenPicker };
 }
 
-// Global types for Google APIs
+// Minimal types for the parts of the Google APIs used above
+interface TokenResponse {
+  access_token: string;
+  error?: string;
+}
+
+interface PickerResponse {
+  action: string;
+  docs: { id: string; name: string }[];
+}
+
+interface PickerView {
+  setMimeTypes(mimeTypes: string): void;
+}
+
+interface PickerBuilder {
+  enableFeature(feature: string): PickerBuilder;
+  setAppId(appId: string): PickerBuilder;
+  setOAuthToken(token: string): PickerBuilder;
+  addView(view: PickerView): PickerBuilder;
+  setDeveloperKey(key: string): PickerBuilder;
+  setCallback(callback: (data: PickerResponse) => void): PickerBuilder;
+  build(): { setVisible(visible: boolean): void };
+}
+
 declare global {
-  const google: any;
-  const gapi: any;
+  const google: {
+    accounts: {
+      oauth2: {
+        initTokenClient(config: {
+          client_id: string;
+          scope: string;
+          callback: (response: TokenResponse) => void;
+        }): { requestAccessToken(): void };
+      };
+    };
+    picker: {
+      View: new (viewId: string) => PickerView;
+      ViewId: { DOCS: string };
+      PickerBuilder: new () => PickerBuilder;
+      Feature: { NAV_HIDDEN: string; MULTISELECT_ENABLED: string };
+      Action: { PICKED: string };
+    };
+  };
+  const gapi: { load(library: string, callback: () => void): void };
 }
