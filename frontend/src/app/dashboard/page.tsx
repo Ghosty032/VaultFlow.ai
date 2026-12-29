@@ -20,6 +20,9 @@ export default function DashboardPage() {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    // Don't show one person's list to the next
+    setHistory(null);
+    setFailed(false);
     if (!user) return;
     getHistory()
       .then((items) => setHistory(newestPerSession(items)))

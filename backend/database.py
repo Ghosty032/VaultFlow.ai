@@ -100,11 +100,13 @@ async def create_session(user_id: str | None = None) -> dict:
     return dict(await _db().fetchrow("INSERT INTO sessions (user_id) VALUES ($1) RETURNING *", user_id))
 
 
-async def session_exists(session_id: str) -> bool:
+async def get_session(session_id: str) -> dict | None:
+    """Get a session by ID. Its user_id is None if it was made without signing in."""
     try:
-        return await _db().fetchval("SELECT EXISTS (SELECT 1 FROM sessions WHERE id = $1)", session_id)
+        row = await _db().fetchrow("SELECT * FROM sessions WHERE id = $1", session_id)
     except asyncpg.DataError:  # not a UUID
-        return False
+        return None
+    return dict(row) if row else None
 
 
 async def create_item(

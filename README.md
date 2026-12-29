@@ -52,13 +52,16 @@ Backend (`backend/.env`):
 *   `DATABASE_URL`: PostgreSQL connection string.
 *   `NVIDIA_NIM_API_KEY`: For the LLM. Embeddings run locally; the model (about 65 MB) downloads on first use.
 *   `GOOGLE_CLIENT_ID`: For verifying Google sign-in.
+*   `ALLOWED_ORIGINS`: Addresses the site runs on, separated by commas. `http://localhost:3000,http://localhost:3001` by default.
 
 Frontend (`frontend/.env.local`):
 *   `NEXT_PUBLIC_API_URL`: Backend address, `http://localhost:8001` by default.
 *   `NEXT_PUBLIC_GOOGLE_CLIENT_ID`: Same value as `GOOGLE_CLIENT_ID`.
 *   `NEXT_PUBLIC_GOOGLE_API_KEY`: For the Google Drive picker.
 
-In the Google Cloud console, add `http://localhost:3000` as an authorized JavaScript origin for the client ID.
+In the Google Cloud console, add the address the site runs on (such as `http://localhost:3000`) as an authorized JavaScript origin for the client ID.
+
+Roadmaps made while signed in can only be opened by that account. Ones made without signing in can be opened by anyone with the link.
 
 ## 📄 License
 MIT License. Created by [Ghosty032](https://github.com/Ghosty032).

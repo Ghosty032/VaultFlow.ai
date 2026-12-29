@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import { MessageCircle, Send, X } from "lucide-react";
+import { getAuthToken } from "@/lib/api";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001";
 
@@ -52,7 +53,10 @@ export default function ChatPanel({ sessionId, isOpen, onOpenChange, draft, sugg
     setMessages((prev) => [...prev, { role: "user", content: question }, { role: "assistant", content: "" }]);
 
     try {
-      const response = await fetch(`${API_BASE}/qa/${sessionId}?q=${encodeURIComponent(question)}`);
+      const token = getAuthToken();
+      const response = await fetch(`${API_BASE}/qa/${sessionId}?q=${encodeURIComponent(question)}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
       const reader = response.ok ? response.body?.getReader() : undefined;
       if (!reader) throw new Error("No answer");
 

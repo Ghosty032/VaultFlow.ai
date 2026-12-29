@@ -16,7 +16,7 @@ from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks, HTTPExcept
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from config import ALLOWED_EXTENSIONS, MAX_FILE_SIZE_MB, MAX_ITEMS_PER_SESSION
+from config import ALLOWED_EXTENSIONS, ALLOWED_ORIGINS, MAX_FILE_SIZE_MB, MAX_ITEMS_PER_SESSION
 import auth
 from auth import get_current_user, require_user
 import database as db
@@ -49,7 +49,7 @@ app.include_router(auth.router)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],  # Next.js dev server
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -136,11 +136,26 @@ def _classify_url(url: str) -> str:
     return "webpage"
 
 
+async def _can_open_session(session_id: str, user: dict | None) -> bool:
+    """A signed-in user's session is theirs alone. One made without signing in is open to anyone with the link."""
+    session = await db.get_session(session_id)
+    if not session:
+        return False
+    owner_id = session["user_id"]
+    return owner_id is None or (user is not None and user["id"] == owner_id)
+
+
+async def _require_session_access(session_id: str, user: dict | None = Depends(get_current_user)) -> None:
+    """Every endpoint that takes a session ID must go through this check."""
+    if not await _can_open_session(session_id, user):
+        # The same answer either way, so it doesn't reveal which sessions exist
+        raise HTTPException(status_code=403, detail="This roadmap doesn't exist, or it belongs to another account.")
+
+
 async def _get_or_create_session(session_id: str | None, user: dict | None) -> str:
-    """Return session_id if that session exists, or create one when none was given."""
+    """Return session_id if the user can open that session, or create one when none was given."""
     if session_id:
-        if not await db.session_exists(session_id):
-            raise HTTPException(status_code=404, detail="That upload no longer exists. Please start a new one.")
+        await _require_session_access(session_id, user)
         return session_id
     session = await db.create_session(user_id=user["id"] if user else None)
     return session["id"]
@@ -259,10 +274,10 @@ async def upload_drive(
 
 
 @app.get("/status/{item_id}")
-async def get_item_status(item_id: str):
+async def get_item_status(item_id: str, user: dict | None = Depends(get_current_user)):
     """Poll parse status for a single item."""
     item = await db.get_item(item_id)
-    if not item:
+    if not item or not await _can_open_session(item["session_id"], user):
         raise HTTPException(status_code=404, detail="Item not found.")
     return {
         "id": item["id"],
@@ -272,7 +287,7 @@ async def get_item_status(item_id: str):
     }
 
 
-@app.get("/session/{session_id}")
+@app.get("/session/{session_id}", dependencies=[Depends(_require_session_access)])
 async def get_session(session_id: str):
     """Get all items and statuses for a session."""
     items = await db.get_session_items(session_id)
@@ -315,14 +330,14 @@ async def get_session(session_id: str):
     }
 
 
-@app.get("/nir/{session_id}")
+@app.get("/nir/{session_id}", dependencies=[Depends(_require_session_access)])
 async def get_nir_chunks(session_id: str):
     """Retrieve all NIR chunks for a completed session."""
     chunks = await db.get_session_nir_chunks(session_id)
     return {"session_id": session_id, "total_chunks": len(chunks), "chunks": chunks}
 
 
-@app.get("/search/{session_id}")
+@app.get("/search/{session_id}", dependencies=[Depends(_require_session_access)])
 async def search_chunks(session_id: str, q: str, top_n: int = 10):
     """Semantic search across a session's NIR chunks."""
     if not q.strip():
@@ -365,7 +380,7 @@ async def _build_concept_graph(session_id: str, chunks: list[dict], materials_at
     return graph_data
 
 
-@app.post("/concepts/{session_id}")
+@app.post("/concepts/{session_id}", dependencies=[Depends(_require_session_access)])
 async def extract_session_concepts(session_id: str):
     """
     Extract concepts from a session's NIR chunks using the LLM,
@@ -382,7 +397,7 @@ async def extract_session_concepts(session_id: str):
     }
 
 
-@app.get("/graph/{session_id}")
+@app.get("/graph/{session_id}", dependencies=[Depends(_require_session_access)])
 async def get_session_graph(session_id: str):
     """Retrieve the stored concept graph for a session."""
     graph = await db.get_concept_graph(session_id)
@@ -429,7 +444,7 @@ async def _generate_roadmap(session_id: str, user_id: str | None, materials_at: 
     }
 
 
-@app.post("/roadmap/{session_id}")
+@app.post("/roadmap/{session_id}", dependencies=[Depends(_require_session_access)])
 async def generate_session_roadmap(
     session_id: str,
     user: dict | None = Depends(get_current_user),
@@ -451,7 +466,7 @@ async def generate_session_roadmap(
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
-@app.get("/roadmap/{session_id}")
+@app.get("/roadmap/{session_id}", dependencies=[Depends(_require_session_access)])
 async def get_session_roadmap(session_id: str):
     roadmap = await db.get_roadmap(session_id)
     if not roadmap:
@@ -474,7 +489,7 @@ async def get_session_roadmap(session_id: str):
     }
 
 
-@app.post("/quiz/{session_id}")
+@app.post("/quiz/{session_id}", dependencies=[Depends(_require_session_access)])
 async def get_step_quiz(session_id: str, request: QuizRequest):
     """Return a few questions about a roadmap step, writing them the first time they're asked for."""
     materials_at = await db.get_materials_version(session_id)
@@ -510,7 +525,7 @@ async def get_step_quiz(session_id: str, request: QuizRequest):
 # Phase 5: Q&A Agent (SSE streaming)
 # ---------------------------------------------------------------------------
 
-@app.get("/qa/{session_id}")
+@app.get("/qa/{session_id}", dependencies=[Depends(_require_session_access)])
 async def qa_stream(session_id: str, q: str):
     """
     Answer a question grounded in the session's content.

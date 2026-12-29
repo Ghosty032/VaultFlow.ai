@@ -9,6 +9,7 @@ import {
   revokeLogin,
   setAuthToken,
 } from '@/lib/api';
+import { useUploadStore } from '@/lib/store';
 
 interface AuthContextType {
   user: User | null;
@@ -52,6 +53,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     setAuthToken(null);
     setUser(null);
+    // The queue may belong to a private roadmap that can't be added to any more
+    useUploadStore.getState().clearAll();
   }, []);
 
   return (

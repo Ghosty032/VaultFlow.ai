@@ -27,6 +27,9 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+/** Whether a request was refused because the roadmap is someone else's, or doesn't exist */
+export const isNoAccess = (error: unknown) => axios.isAxiosError(error) && error.response?.status === 403;
+
 export interface User {
   id: string;
   email: string | null;

@@ -7,8 +7,10 @@ import { useQuery } from "@tanstack/react-query";
 import ArcRail from "@/components/ArcRail";
 import ChatPanel from "@/components/ChatPanel";
 import FinishSummary from "@/components/FinishSummary";
+import NoAccess from "@/components/NoAccess";
 import StepPath from "@/components/StepPath";
-import { generateRoadmap, getRoadmap } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
+import { generateRoadmap, getRoadmap, isNoAccess } from "@/lib/api";
 import { useProgress } from "@/lib/progress";
 import { formatMinutes, getRoadmapTitle, getStepLinks, type RoadmapResponse } from "@/lib/roadmap";
 
@@ -38,6 +40,7 @@ function Building() {
 
 export default function RoadmapPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
+  const { user, loading: authLoading } = useAuth();
   const [isGenerating, setIsGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -46,22 +49,24 @@ export default function RoadmapPage() {
   // Try to fetch existing roadmap first
   const {
     data: roadmapData,
-    isLoading,
+    isPending,
+    error,
     refetch,
   } = useQuery<RoadmapResponse>({
-    queryKey: ["roadmap", sessionId],
+    queryKey: ["roadmap", sessionId, user?.id],
     queryFn: () => getRoadmap(sessionId),
+    enabled: !authLoading,
     retry: false,
     refetchOnWindowFocus: false,
   });
 
   // Auto-generate if no roadmap exists
   useEffect(() => {
-    if (!isLoading && !roadmapData && !isGenerating && !genError) {
+    if (!isPending && !roadmapData && !isNoAccess(error) && !isGenerating && !genError) {
       handleGenerate();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoading, roadmapData]);
+  }, [isPending, roadmapData, error]);
 
   async function handleGenerate() {
     setIsGenerating(true);
@@ -83,6 +88,8 @@ export default function RoadmapPage() {
   const { progress, setLearned } = useProgress(sessionId, concepts);
   const { learned } = progress;
 
+  if (isNoAccess(error)) return <NoAccess />;
+
   if (genError) {
     return (
       <main className="mx-auto max-w-xl px-4 py-16 sm:py-24">
@@ -101,7 +108,7 @@ export default function RoadmapPage() {
     );
   }
 
-  if (isLoading || isGenerating || steps.length === 0) return <Building />;
+  if (isPending || isGenerating || steps.length === 0) return <Building />;
 
   const learnedCount = steps.filter((s) => learned.includes(s.concept)).length;
   const minutesLeft = steps

@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import ItemStatus from "@/components/ItemStatus";
-import { getSessionStatus, getSessionFacts } from "@/lib/api";
+import NoAccess from "@/components/NoAccess";
+import { useAuth } from "@/context/AuthContext";
+import { getSessionStatus, getSessionFacts, isNoAccess } from "@/lib/api";
 import { SEED_FACTS } from "@/lib/facts";
 import { useUploadStore, type ItemStatus as Status } from "@/lib/store";
 
@@ -18,17 +20,19 @@ interface SessionItem {
 export default function ProcessingPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
   const clearAll = useUploadStore((s) => s.clearAll);
   const updateFromSession = useUploadStore((s) => s.updateFromSession);
 
   const [facts, setFacts] = useState<string[]>(SEED_FACTS);
   const [factIndex, setFactIndex] = useState(0);
 
-  const { data: session, isError } = useQuery({
-    queryKey: ["session", sessionId],
+  const { data: session, isError, error } = useQuery({
+    queryKey: ["session", sessionId, user?.id],
     queryFn: () => getSessionStatus(sessionId),
-    refetchInterval: 2000,
-    enabled: !!sessionId,
+    retry: (failures, err) => !isNoAccess(err) && failures < 3,
+    refetchInterval: (query) => (isNoAccess(query.state.error) ? false : 2000),
+    enabled: !!sessionId && !authLoading,
   });
 
   // Swap in facts about the user's own topic when there are any
@@ -62,6 +66,8 @@ export default function ProcessingPage() {
     const timer = setTimeout(() => router.push(`/roadmap/${sessionId}`), 1000);
     return () => clearTimeout(timer);
   }, [isDone, sessionId, router]);
+
+  if (isNoAccess(error)) return <NoAccess />;
 
   const heading = isDone
     ? "Your materials are ready"

@@ -10,6 +10,12 @@ load_dotenv()
 # PostgreSQL
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 
+# Addresses the site runs on; the API refuses browser requests from any other
+ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:3001").split(",")
+]
+
 # Google sign-in and Drive
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY", "")
