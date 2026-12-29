@@ -63,6 +63,8 @@ In the Google Cloud console, add the address the site runs on (such as `http://l
 
 Roadmaps made while signed in can only be opened by that account. Ones made without signing in can be opened by anyone with the link.
 
+Progress and quick check scores are saved to the account when signed in, and in the browser otherwise. Progress made before signing in moves to the account when the roadmap is next opened.
+
 ## 📄 License
 MIT License. Created by [Ghosty032](https://github.com/Ghosty032).
 

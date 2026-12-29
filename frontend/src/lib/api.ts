@@ -157,6 +157,31 @@ export async function getQuiz(sessionId: string, concept: string): Promise<QuizQ
   return data.questions;
 }
 
+export interface Score {
+  right: number;
+  total: number;
+}
+
+export interface SavedStep {
+  concept: string;
+  /** Null if it isn't learned */
+  learned_at: string | null;
+  /** Best quick check result */
+  score: Score | null;
+}
+
+/** Get the signed-in user's progress through a roadmap */
+export async function getProgress(sessionId: string): Promise<SavedStep[]> {
+  const { data } = await api.get(`/progress/${sessionId}`);
+  return data.steps;
+}
+
+/** Save some steps to the signed-in user's account. Returns their full progress. */
+export async function saveProgress(sessionId: string, steps: SavedStep[]): Promise<SavedStep[]> {
+  const { data } = await api.put(`/progress/${sessionId}`, { steps }, { timeout: 15000 });
+  return data.steps;
+}
+
 /** Get the concept graph for a session */
 export async function getConceptGraph(sessionId: string) {
   const { data } = await api.get(`/graph/${sessionId}`);
@@ -176,6 +201,8 @@ export interface RoadmapHistoryItem {
   session_id: string;
   created_at: string;
   steps: RoadmapStep[];
+  /** Names of the learned concepts */
+  learned: string[];
 }
 
 /** Get user roadmap history */

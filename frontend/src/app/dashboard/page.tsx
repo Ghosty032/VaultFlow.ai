@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { getHistory, type RoadmapHistoryItem } from "@/lib/api";
-import { readProgress } from "@/lib/progress";
 import { getRoadmapTitle } from "@/lib/roadmap";
 import { useUploadStore } from "@/lib/store";
 
@@ -67,8 +66,7 @@ export default function DashboardPage() {
       ) : (
         <ul className="mt-8 divide-y divide-rule border-y border-rule">
           {history?.map((item) => {
-            const saved = readProgress(item.session_id).learned;
-            const learned = item.steps.filter((s) => saved.includes(s.concept)).length;
+            const learned = item.steps.filter((s) => item.learned.includes(s.concept)).length;
             return (
               <li key={item.id}>
                 <Link

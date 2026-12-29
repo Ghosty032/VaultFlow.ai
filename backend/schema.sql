@@ -77,6 +77,17 @@ CREATE TABLE IF NOT EXISTS quizzes (
     PRIMARY KEY (session_id, concept)
 );
 
+-- One row per step, so two devices saving at once can't undo each other's steps
+CREATE TABLE IF NOT EXISTS step_progress (
+    user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session_id   UUID NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    concept      TEXT NOT NULL,
+    learned_at   TIMESTAMPTZ,            -- null if marked as not learned
+    score_right  SMALLINT,               -- best quick check result
+    score_total  SMALLINT,
+    PRIMARY KEY (user_id, session_id, concept)
+);
+
 -- Columns added after the first release
 ALTER TABLE items ADD COLUMN IF NOT EXISTS done_at TIMESTAMPTZ;
 ALTER TABLE concept_graphs ADD COLUMN IF NOT EXISTS materials_at TIMESTAMPTZ;

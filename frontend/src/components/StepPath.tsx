@@ -159,7 +159,7 @@ export default function StepPath({ sessionId, steps, links, learned, onSetLearne
               </h3>
 
               <p role="status" className="px-3 text-mark empty:hidden sm:px-4">
-                {justLearned === i && (
+                {justLearned === i && isLearned[i] && (
                   <span className="block animate-fade-in pb-3">
                     <span className="font-bold">Learned.</span> {describeReward(i)}
                   </span>

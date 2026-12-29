@@ -277,12 +277,68 @@ async def get_roadmap(session_id: str) -> list[dict] | None:
 
 
 async def get_user_roadmaps(user_id: str) -> list[dict]:
-    """Retrieve all of a user's roadmaps, newest first."""
+    """Retrieve all of a user's roadmaps with the concepts they've learned, newest first."""
     rows = await _db().fetch(
-        "SELECT id, session_id, steps, created_at FROM roadmaps WHERE user_id = $1 ORDER BY created_at DESC",
+        """
+        SELECT id, session_id, steps, created_at, ARRAY(
+            SELECT concept FROM step_progress p
+            WHERE p.user_id = r.user_id AND p.session_id = r.session_id AND learned_at IS NOT NULL
+        ) AS learned
+        FROM roadmaps r WHERE user_id = $1 ORDER BY created_at DESC
+        """,
         user_id,
     )
     return [dict(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Progress
+# ---------------------------------------------------------------------------
+
+async def get_progress(user_id: str, session_id: str) -> list[dict]:
+    """Get the steps a user has learned or been quizzed on in a roadmap."""
+    rows = await _db().fetch(
+        """
+        SELECT concept, learned_at, score_right, score_total FROM step_progress
+        WHERE user_id = $1 AND session_id = $2
+        """,
+        user_id, session_id,
+    )
+    return [
+        {
+            "concept": r["concept"],
+            "learned_at": r["learned_at"],
+            "score": {"right": r["score_right"], "total": r["score_total"]} if r["score_total"] else None,
+        }
+        for r in rows
+    ]
+
+
+async def save_progress(user_id: str, session_id: str, steps: list[dict]) -> None:
+    """Save steps, keeping the date each was first learned and the best score. Saves all of them or none."""
+    await _db().executemany(
+        """
+        INSERT INTO step_progress AS p (user_id, session_id, concept, learned_at, score_right, score_total)
+        -- LEAST ignores nulls, which would turn "not learned" into today
+        VALUES ($1, $2, $3, CASE WHEN $4::timestamptz IS NOT NULL THEN LEAST($4, now()) END, $5, $6)
+        ON CONFLICT (user_id, session_id, concept) DO UPDATE SET
+            learned_at = CASE WHEN EXCLUDED.learned_at IS NOT NULL
+                THEN COALESCE(p.learned_at, EXCLUDED.learned_at) END,
+            (score_right, score_total) = (
+                SELECT best.r, best.t
+                FROM (VALUES (EXCLUDED.score_right, EXCLUDED.score_total), (p.score_right, p.score_total)) AS best (r, t)
+                ORDER BY best.r::float / best.t DESC NULLS LAST LIMIT 1
+            )
+        """,
+        [
+            (
+                user_id, session_id, s["concept"], s["learned_at"],
+                s["score"]["right"] if s["score"] else None,
+                s["score"]["total"] if s["score"] else None,
+            )
+            for s in steps
+        ],
+    )
 
 
 # ---------------------------------------------------------------------------

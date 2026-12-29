@@ -14,7 +14,7 @@ from googleapiclient.http import MediaIoBaseDownload
 
 from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 from config import ALLOWED_EXTENSIONS, ALLOWED_ORIGINS, MAX_FILE_SIZE_MB, MAX_ITEMS_PER_SESSION
 import auth
@@ -74,6 +74,27 @@ class DriveRequest(BaseModel):
 
 class QuizRequest(BaseModel):
     concept: str
+
+
+class Score(BaseModel):
+    right: int = Field(ge=0)
+    total: int = Field(ge=1, le=100)
+
+    @model_validator(mode="after")
+    def _check_right(self):
+        if self.right > self.total:
+            raise ValueError("right can't be more than total")
+        return self
+
+
+class StepProgress(BaseModel):
+    concept: str = Field(min_length=1, max_length=500)
+    learned_at: AwareDatetime | None  # None marks it as not learned
+    score: Score | None = None
+
+
+class ProgressRequest(BaseModel):
+    steps: list[StepProgress] = Field(max_length=200)
 
 
 class SessionResponse(BaseModel):
@@ -519,6 +540,19 @@ async def get_step_quiz(session_id: str, request: QuizRequest):
         await db.store_quiz(session_id, request.concept, questions, materials_at)
 
     return {"concept": request.concept, "questions": questions}
+
+
+@app.get("/progress/{session_id}", dependencies=[Depends(_require_session_access)])
+async def get_progress(session_id: str, user: dict = Depends(require_user)):
+    """Get the current user's progress through a roadmap."""
+    return {"steps": await db.get_progress(user["id"], session_id)}
+
+
+@app.put("/progress/{session_id}", dependencies=[Depends(_require_session_access)])
+async def save_progress(session_id: str, request: ProgressRequest, user: dict = Depends(require_user)):
+    """Save the given steps, leave the others alone, and return the full progress."""
+    await db.save_progress(user["id"], session_id, [s.model_dump() for s in request.steps])
+    return {"steps": await db.get_progress(user["id"], session_id)}
 
 
 # ---------------------------------------------------------------------------

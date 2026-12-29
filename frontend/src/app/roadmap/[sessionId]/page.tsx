@@ -85,7 +85,13 @@ export default function RoadmapPage() {
   const steps = useMemo(() => roadmapData?.roadmap ?? [], [roadmapData]);
   const links = useMemo(() => getStepLinks(steps, roadmapData?.graph?.edges), [steps, roadmapData]);
   const concepts = useMemo(() => steps.map((s) => s.concept), [steps]);
-  const { progress, setLearned } = useProgress(sessionId, concepts);
+  const {
+    progress,
+    isLoading: isLoadingProgress,
+    loadFailed,
+    saveFailed,
+    setLearned,
+  } = useProgress(sessionId, concepts);
   const { learned } = progress;
 
   if (isNoAccess(error)) return <NoAccess />;
@@ -108,7 +114,7 @@ export default function RoadmapPage() {
     );
   }
 
-  if (isPending || isGenerating || steps.length === 0) return <Building />;
+  if (isPending || isGenerating || steps.length === 0 || isLoadingProgress) return <Building />;
 
   const learnedCount = steps.filter((s) => learned.includes(s.concept)).length;
   const minutesLeft = steps
@@ -170,6 +176,17 @@ export default function RoadmapPage() {
           setIsChatOpen(true);
         }}
       />
+
+      {(saveFailed || loadFailed) && (
+        <p
+          role="alert"
+          className="fixed bottom-4 left-4 right-20 z-40 rounded-lg border border-fault/50 bg-board-deep px-4 py-3 text-fault sm:bottom-6 sm:left-6 sm:right-auto sm:max-w-md"
+        >
+          {saveFailed
+            ? "That change wasn't saved. Check your connection, then try again."
+            : "Your saved progress couldn't be loaded. Refresh the page to try again."}
+        </p>
+      )}
 
       <ChatPanel
         sessionId={sessionId}
