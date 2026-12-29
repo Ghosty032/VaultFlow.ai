@@ -1,0 +1,116 @@
+{
+  "questions": [
+    {
+      "question": "When is a function continuous at a point?",
+      "answer": "When the limit at that point equals the function's value there.",
+      "evidence": "A function is continuous at a point when the limit there equals the function's value.",
+      "source": "written by hand"
+    },
+    {
+      "question": "What is the slope formula for x²?",
+      "answer": "2x",
+      "evidence": "The derivative of x squared is 2x.",
+      "source": "written by hand"
+    },
+    {
+      "question": "If the slope of a curve is zero somewhere, what could be going on there?",
+      "answer": "It can be a minimum, a maximum or a saddle point.",
+      "evidence": "A derivative of zero can mark a minimum, a maximum or a saddle point.",
+      "source": "written by hand"
+    },
+    {
+      "question": "How do I differentiate one function nested inside another?",
+      "answer": "Use the chain rule: the derivative of f(g(x)) is f'(g(x)) times g'(x).",
+      "evidence": "the derivative of f(g(x)) is f'(g(x)) times g'(x)",
+      "source": "written by hand"
+    },
+    {
+      "question": "What does multiplying two matrices mean geometrically?",
+      "answer": "It composes the linear maps they represent.",
+      "evidence": "Matrix multiplication composes linear maps.",
+      "source": "written by hand"
+    },
+    {
+      "question": "Which way does the gradient point?",
+      "answer": "In the direction of steepest increase.",
+      "evidence": "It points in the direction of steepest increase.",
+      "source": "written by hand"
+    },
+    {
+      "question": "What happens if my steps are too big when minimising an error?",
+      "answer": "It diverges.",
+      "evidence": "The learning rate sets the step size: too large and it diverges, too small and it is slow.",
+      "source": "written by hand"
+    },
+    {
+      "question": "What learning rate does this course use by default?",
+      "answer": "0.003",
+      "evidence": "The course default learning rate is 0.003.",
+      "source": "written by hand"
+    },
+    {
+      "question": "In which direction does backprop move through the layers?",
+      "answer": "From the output back, layer by layer.",
+      "evidence": "It applies the chain rule layer by layer, starting from the output.",
+      "source": "written by hand"
+    },
+    {
+      "question": "How do limits lead to the definition of a derivative?",
+      "answer": "The derivative is defined as the limit of the difference quotient as the step size goes to zero.",
+      "evidence": [
+        "Limits are the foundation for defining derivatives.",
+        "It is defined as the limit of the difference quotient as the step size goes to zero."
+      ],
+      "source": "written by hand"
+    },
+    {
+      "question": "How do you integrate by parts?",
+      "answer": null,
+      "source": "written by hand"
+    },
+    {
+      "question": "Who invented calculus?",
+      "answer": null,
+      "source": "written by hand"
+    },
+    {
+      "question": "What batch size does this course recommend?",
+      "answer": null,
+      "source": "written by hand"
+    }
+  ],
+  "topics": [
+    "Limits",
+    "Derivatives|Derivative",
+    "Chain Rule",
+    "Vectors|Matrices",
+    "Gradient Descent|Gradients",
+    "Backpropagation"
+  ],
+  "order": [
+    [
+      "Limits",
+      "Derivatives"
+    ],
+    [
+      "Derivatives",
+      "Chain Rule"
+    ],
+    [
+      "Derivatives",
+      "Gradient Descent"
+    ],
+    [
+      "Chain Rule",
+      "Backpropagation"
+    ],
+    [
+      "Vectors",
+      "Backpropagation"
+    ],
+    [
+      "Gradient Descent",
+      "Backpropagation"
+    ]
+  ]
+}

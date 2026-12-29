@@ -65,6 +65,22 @@ Roadmaps made while signed in can only be opened by that account. Ones made with
 
 Progress and quick check scores are saved to the account when signed in, and in the browser otherwise. Progress made before signing in moves to the account when the roadmap is next opened.
 
+## 📏 Evals
+Scores search, chat and roadmaps against questions with known answers, using the app's own code. The database isn't touched. Run from `backend`:
+```bash
+python -m evals run --label "before"            # search only: free, takes seconds
+python -m evals run --parts chat roadmap        # also uses the AI service
+python -m evals compare                         # the last two runs
+```
+Add `--data D:\my-notes` to use your own files instead of the sample. Make one folder per subject, each with a `questions.json` like [the sample's](backend/evals/sample/Calculus/questions.json):
+*   `questions`: each needs an `answer` and the `evidence` for it, quoted from the notes. Use `"answer": null` for a question the notes don't cover.
+*   `topics` and `order` (optional): what a roadmap should include, and pairs where the first must come before the second. Separate alternative names with `|`.
+*   `"held_out": true` (optional): keeps a subject out of normal runs. Check it at the end with `--held-out`.
+
+Files in a folder named `past-papers` are never searched, since they'd give the answers away. Results are saved in `backend/evals/results`, which Git ignores because they quote the notes.
+
+Chat and roadmap runs send text from the files to the AI service. They're paced at 30 requests a minute (`EVAL_REQUESTS_PER_MINUTE`). An AI grades the chat answers, so read a few of its verdicts yourself. `EVAL_JUDGE_MODEL` sets a different model for grading.
+
 ## 📄 License
 MIT License. Created by [Ghosty032](https://github.com/Ghosty032).
 

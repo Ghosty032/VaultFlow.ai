@@ -6,6 +6,7 @@ relationships from NIR chunks.
 import json
 from openai import OpenAI
 
+import embeddings
 from config import LLM_EXTRA_BODY, LLM_TIMEOUT_SECONDS, NVIDIA_NIM_API_KEY, NVIDIA_NIM_BASE_URL, NVIDIA_LLM_MODEL
 
 _client: OpenAI | None = None
@@ -204,3 +205,16 @@ def refine_prerequisites(
 
     # Fallback: return original concepts unchanged
     return concepts
+
+
+def build_concepts(chunks: list[dict]) -> list[dict]:
+    """Extract the concepts and work out their prerequisites. Empty if the LLM found none."""
+    concepts = extract_concepts(chunks)
+    if not concepts:
+        return []
+    try:
+        hints = embeddings.similarity_hints([c["concept"] for c in concepts])
+    except Exception as e:
+        print(f"Continuing without similarity hints: {e}")
+        hints = []
+    return refine_prerequisites(concepts, hints)

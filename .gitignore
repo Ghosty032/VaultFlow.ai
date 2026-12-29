@@ -26,6 +26,9 @@ __pycache__/
 *$py.class
 backend/__pycache__/
 
+# Eval results quote people's study notes
+backend/evals/results/
+
 # IDEs and Tools
 .vscode/
 .idea/

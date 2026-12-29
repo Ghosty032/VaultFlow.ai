@@ -17,7 +17,7 @@ from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks, HTTPExcept
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
-from config import ALLOWED_EXTENSIONS, ALLOWED_ORIGINS, MAX_FILE_SIZE_MB, MAX_ITEMS_PER_SESSION
+from config import ALLOWED_EXTENSIONS, ALLOWED_ORIGINS, CHAT_CHUNKS, MAX_FILE_SIZE_MB, MAX_ITEMS_PER_SESSION
 import auth
 from auth import get_current_user, hash_token, require_user
 import database as db
@@ -402,17 +402,10 @@ async def search_chunks(session_id: str, q: str, top_n: int = 10):
 async def _build_concept_graph(session_id: str, chunks: list[dict], materials_at: datetime | None) -> dict:
     """Extract concepts with the LLM, work out prerequisites, and store the graph."""
     print(f"[{session_id}] Extracting concepts...")
-    concepts = await asyncio.to_thread(concept_extractor.extract_concepts, chunks)
-    if not concepts:
+    refined = await asyncio.to_thread(concept_extractor.build_concepts, chunks)
+    if not refined:
         raise HTTPException(status_code=500, detail="LLM failed to extract concepts.")
 
-    try:
-        hints = await asyncio.to_thread(embeddings.similarity_hints, [c["concept"] for c in concepts])
-    except Exception as e:
-        print(f"[{session_id}] Continuing without similarity hints: {e}")
-        hints = []
-
-    refined = await asyncio.to_thread(concept_extractor.refine_prerequisites, concepts, hints)
     G = graph_builder.build_graph(refined)
     graph_data = graph_builder.get_graph_data(G)
     print(f"[{session_id}] Graph built: {len(graph_data['nodes'])} nodes, {len(graph_data['edges'])} edges.")
@@ -596,7 +589,7 @@ async def qa_stream(session_id: str, q: str):
     # 1. Retrieve relevant chunks via vector search
     try:
         query_vec = await asyncio.to_thread(embeddings.generate_query_embedding, q)
-        context_chunks = await db.semantic_search(session_id, query_vec, top_n=8)
+        context_chunks = await db.semantic_search(session_id, query_vec, top_n=CHAT_CHUNKS)
     except Exception:
         # Fallback: use all chunks if search fails
         context_chunks = await db.get_session_nir_chunks(session_id)

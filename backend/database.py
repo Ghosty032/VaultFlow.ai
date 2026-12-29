@@ -205,19 +205,8 @@ async def get_session_nir_chunks(session_id: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-async def semantic_search(session_id: str, query_embedding: list[float], top_n: int = 10) -> list[dict]:
-    """
-    Return the session's chunks most similar to the query, best first.
-    Compared here rather than in SQL so PostgreSQL doesn't need the pgvector
-    extension; a session is at most a few thousand chunks.
-    """
-    rows = await _db().fetch(
-        f"""
-        SELECT {CHUNK_COLUMNS}, c.embedding FROM nir_chunks c JOIN items i ON i.id = c.item_id
-        WHERE i.session_id = $1 AND c.embedding IS NOT NULL
-        """,
-        session_id,
-    )
+def rank_chunks(rows: list, query_embedding: list[float], top_n: int) -> list[dict]:
+    """Return the chunks most similar to the query, best first. Also used by the evals."""
     if not rows:
         return []
 
@@ -232,6 +221,22 @@ async def semantic_search(session_id: str, query_embedding: list[float], top_n: 
         del chunk["embedding"]
         results.append({**chunk, "similarity": float(scores[i])})
     return results
+
+
+async def semantic_search(session_id: str, query_embedding: list[float], top_n: int = 10) -> list[dict]:
+    """
+    Return the session's chunks most similar to the query, best first.
+    Compared here rather than in SQL so PostgreSQL doesn't need the pgvector
+    extension; a session is at most a few thousand chunks.
+    """
+    rows = await _db().fetch(
+        f"""
+        SELECT {CHUNK_COLUMNS}, c.embedding FROM nir_chunks c JOIN items i ON i.id = c.item_id
+        WHERE i.session_id = $1 AND c.embedding IS NOT NULL
+        """,
+        session_id,
+    )
+    return rank_chunks(rows, query_embedding, top_n)
 
 
 # ---------------------------------------------------------------------------
