@@ -4,6 +4,7 @@
  */
 import axios from "axios";
 import type { RoadmapStep } from "./roadmap";
+import { addUnclaimed } from "./unclaimed";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001";
 
@@ -56,6 +57,23 @@ export async function revokeLogin(): Promise<void> {
   await api.post("/auth/logout");
 }
 
+interface UploadResponse {
+  session_id: string;
+  /** Only for a new roadmap made without signing in */
+  claim_token: string | null;
+}
+
+/** Keep the key of a roadmap made without signing in, so it can be added to an account later */
+function keepClaimToken(data: UploadResponse): UploadResponse {
+  if (data.claim_token) addUnclaimed(data.session_id, data.claim_token);
+  return data;
+}
+
+/** Add a roadmap made without signing in to the signed-in user's account */
+export async function claimRoadmap(sessionId: string, token: string): Promise<void> {
+  await api.post(`/claim/${sessionId}`, { claim_token: token });
+}
+
 /** Upload files to the backend */
 export async function uploadFiles(
   files: File[],
@@ -68,7 +86,7 @@ export async function uploadFiles(
   const { data } = await api.post("/upload/files", formData, {
     headers: { "Content-Type": "multipart/form-data" },
   });
-  return data;
+  return keepClaimToken(data);
 }
 
 /** Upload links (YouTube / web page URLs) */
@@ -80,7 +98,7 @@ export async function uploadLinks(
     urls,
     session_id: sessionId,
   });
-  return data;
+  return keepClaimToken(data);
 }
 
 /** Upload files via Google Drive ID */
@@ -96,7 +114,7 @@ export async function uploadDriveFile(
     file_name: fileName,
     session_id: sessionId,
   });
-  return data;
+  return keepClaimToken(data);
 }
 
 /** Poll session status */

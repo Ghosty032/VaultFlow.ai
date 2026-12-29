@@ -24,7 +24,7 @@ class GoogleSignIn(BaseModel):
     credential: str
 
 
-def _hash(token: str) -> str:
+def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
@@ -38,7 +38,7 @@ async def get_current_user(token: str | None = Depends(_bearer_token)) -> dict |
     """Return the signed-in user, or None for anonymous requests. Rejects bad tokens."""
     if token is None:
         return None
-    user = await db.get_user_by_token(_hash(token))
+    user = await db.get_user_by_token(hash_token(token))
     if not user:
         raise HTTPException(status_code=401, detail="Your login is invalid or has expired. Please sign in again.")
     return user
@@ -68,7 +68,7 @@ async def sign_in_with_google(body: GoogleSignIn):
 
     user = await db.upsert_user(claims["sub"], claims.get("email"), claims.get("name"), claims.get("picture"))
     token = secrets.token_urlsafe(32)
-    await db.store_login_token(_hash(token), user["id"], datetime.now(timezone.utc) + timedelta(days=LOGIN_TTL_DAYS))
+    await db.store_login_token(hash_token(token), user["id"], datetime.now(timezone.utc) + timedelta(days=LOGIN_TTL_DAYS))
     return {"token": token, "user": user}
 
 
@@ -80,4 +80,4 @@ async def me(user: dict = Depends(require_user)):
 @router.post("/logout", status_code=204)
 async def logout(token: str | None = Depends(_bearer_token)):
     if token:
-        await db.delete_login_token(_hash(token))
+        await db.delete_login_token(hash_token(token))

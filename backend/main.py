@@ -9,6 +9,7 @@ from datetime import datetime
 from functools import partial
 from pathlib import Path
 import io
+import secrets
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
@@ -18,7 +19,7 @@ from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 from config import ALLOWED_EXTENSIONS, ALLOWED_ORIGINS, MAX_FILE_SIZE_MB, MAX_ITEMS_PER_SESSION
 import auth
-from auth import get_current_user, require_user
+from auth import get_current_user, hash_token, require_user
 import database as db
 import parsers
 import embeddings
@@ -97,8 +98,14 @@ class ProgressRequest(BaseModel):
     steps: list[StepProgress] = Field(max_length=200)
 
 
+class ClaimRequest(BaseModel):
+    claim_token: str = Field(max_length=100)
+
+
 class SessionResponse(BaseModel):
     session_id: str
+    # Only when a session is created without signing in: the key for adding it to an account later
+    claim_token: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -173,13 +180,17 @@ async def _require_session_access(session_id: str, user: dict | None = Depends(g
         raise HTTPException(status_code=403, detail="This roadmap doesn't exist, or it belongs to another account.")
 
 
-async def _get_or_create_session(session_id: str | None, user: dict | None) -> str:
-    """Return session_id if the user can open that session, or create one when none was given."""
+async def _get_or_create_session(session_id: str | None, user: dict | None) -> SessionResponse:
+    """Return the given session if the user can open it, or create one when none was given."""
     if session_id:
         await _require_session_access(session_id, user)
-        return session_id
-    session = await db.create_session(user_id=user["id"] if user else None)
-    return session["id"]
+        return SessionResponse(session_id=session_id)
+    if user:
+        session = await db.create_session(user_id=user["id"])
+        return SessionResponse(session_id=session["id"])
+    claim_token = secrets.token_urlsafe(32)
+    session = await db.create_session(claim_hash=hash_token(claim_token))
+    return SessionResponse(session_id=session["id"], claim_token=claim_token)
 
 
 async def _check_session_capacity(session_id: str, new_count: int):
@@ -221,7 +232,8 @@ async def upload_files(
                 detail=f"File {f.filename} is {size_mb:.1f} MB, max is {MAX_FILE_SIZE_MB} MB.",
             )
 
-    sid = await _get_or_create_session(session_id, user)
+    session = await _get_or_create_session(session_id, user)
+    sid = session.session_id
     await _check_session_capacity(sid, len(files))
 
     for f in files:
@@ -236,7 +248,7 @@ async def upload_files(
         parse = partial(asyncio.to_thread, parsers.parse_file, file_bytes, f.filename, ext, item["id"])
         background_tasks.add_task(_process_item, item["id"], parse)
 
-    return SessionResponse(session_id=sid)
+    return session
 
 
 @app.post("/upload/links", response_model=SessionResponse)
@@ -249,7 +261,8 @@ async def upload_links(
     if not request.urls:
         raise HTTPException(status_code=400, detail="No URLs provided.")
 
-    sid = await _get_or_create_session(request.session_id, user)
+    session = await _get_or_create_session(request.session_id, user)
+    sid = session.session_id
     await _check_session_capacity(sid, len(request.urls))
 
     for url in request.urls:
@@ -266,7 +279,7 @@ async def upload_links(
             parse = partial(parsers.parse_webpage, url, item["id"])
         background_tasks.add_task(_process_item, item["id"], parse)
 
-    return SessionResponse(session_id=sid)
+    return session
 
 
 @app.post("/upload/drive", response_model=SessionResponse)
@@ -276,7 +289,8 @@ async def upload_drive(
     user: dict | None = Depends(get_current_user),
 ):
     """Accept a Google Drive file ID + token and queue for download/parsing."""
-    sid = await _get_or_create_session(request.session_id, user)
+    session = await _get_or_create_session(request.session_id, user)
+    sid = session.session_id
     await _check_session_capacity(sid, 1)
 
     item = await db.create_item(
@@ -291,7 +305,7 @@ async def upload_drive(
     )
     background_tasks.add_task(_process_item, item["id"], parse)
 
-    return SessionResponse(session_id=sid)
+    return session
 
 
 @app.get("/status/{item_id}")
@@ -349,6 +363,14 @@ async def get_session(session_id: str):
             for i in items
         ],
     }
+
+
+@app.post("/claim/{session_id}", status_code=204, dependencies=[Depends(_require_session_access)])
+async def claim_session(session_id: str, request: ClaimRequest, user: dict = Depends(require_user)):
+    """Add a session made without signing in to the current user's account, which makes it private."""
+    # The link alone isn't enough: anyone it was shared with could take the roadmap from its maker
+    if not await db.claim_session(session_id, user["id"], hash_token(request.claim_token)):
+        raise HTTPException(status_code=403, detail="Only the browser that made this roadmap can add it to an account.")
 
 
 @app.get("/nir/{session_id}", dependencies=[Depends(_require_session_access)])

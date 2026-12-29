@@ -61,7 +61,7 @@ Frontend (`frontend/.env.local`):
 
 In the Google Cloud console, add the address the site runs on (such as `http://localhost:3000`) as an authorized JavaScript origin for the client ID.
 
-Roadmaps made while signed in can only be opened by that account. Ones made without signing in can be opened by anyone with the link.
+Roadmaps made while signed in can only be opened by that account. Ones made without signing in can be opened by anyone with the link, until the browser that made them adds them to an account.
 
 Progress and quick check scores are saved to the account when signed in, and in the browser otherwise. Progress made before signing in moves to the account when the roadmap is next opened.
 

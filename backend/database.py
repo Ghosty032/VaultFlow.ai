@@ -95,9 +95,23 @@ async def delete_login_token(token_hash: str) -> None:
 # Sessions and items
 # ---------------------------------------------------------------------------
 
-async def create_session(user_id: str | None = None) -> dict:
+async def create_session(user_id: str | None = None, claim_hash: str | None = None) -> dict:
     """Create a new session and return its row."""
-    return dict(await _db().fetchrow("INSERT INTO sessions (user_id) VALUES ($1) RETURNING *", user_id))
+    return dict(await _db().fetchrow(
+        "INSERT INTO sessions (user_id, claim_hash) VALUES ($1, $2) RETURNING *", user_id, claim_hash
+    ))
+
+
+async def claim_session(session_id: str, user_id: str, claim_hash: str) -> bool:
+    """Give an anonymous session to a user if the key matches. Repeating a successful claim succeeds again."""
+    return bool(await _db().fetchval(
+        """
+        UPDATE sessions SET user_id = $2
+        WHERE id = $1 AND claim_hash = $3 AND (user_id IS NULL OR user_id = $2)
+        RETURNING true
+        """,
+        session_id, user_id, claim_hash,
+    ))
 
 
 async def get_session(session_id: str) -> dict | None:
@@ -277,14 +291,19 @@ async def get_roadmap(session_id: str) -> list[dict] | None:
 
 
 async def get_user_roadmaps(user_id: str) -> list[dict]:
-    """Retrieve all of a user's roadmaps with the concepts they've learned, newest first."""
+    """
+    Retrieve a user's roadmaps with the concepts they've learned, newest first.
+    Includes ones they built from materials that nobody owns.
+    """
     rows = await _db().fetch(
         """
-        SELECT id, session_id, steps, created_at, ARRAY(
+        SELECT r.id, r.session_id, r.steps, r.created_at, ARRAY(
             SELECT concept FROM step_progress p
-            WHERE p.user_id = r.user_id AND p.session_id = r.session_id AND learned_at IS NOT NULL
+            WHERE p.user_id = $1 AND p.session_id = r.session_id AND learned_at IS NOT NULL
         ) AS learned
-        FROM roadmaps r WHERE user_id = $1 ORDER BY created_at DESC
+        FROM roadmaps r JOIN sessions s ON s.id = r.session_id
+        WHERE s.user_id = $1 OR (s.user_id IS NULL AND r.user_id = $1)
+        ORDER BY r.created_at DESC
         """,
         user_id,
     )

@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS login_tokens (
 CREATE TABLE IF NOT EXISTS sessions (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id     UUID REFERENCES users(id) ON DELETE SET NULL,
+    claim_hash  TEXT,                    -- hash of the key that lets an anonymous session's maker add it to an account
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -89,6 +90,7 @@ CREATE TABLE IF NOT EXISTS step_progress (
 );
 
 -- Columns added after the first release
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS claim_hash TEXT;
 ALTER TABLE items ADD COLUMN IF NOT EXISTS done_at TIMESTAMPTZ;
 ALTER TABLE concept_graphs ADD COLUMN IF NOT EXISTS materials_at TIMESTAMPTZ;
 ALTER TABLE roadmaps ADD COLUMN IF NOT EXISTS materials_at TIMESTAMPTZ;

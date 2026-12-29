@@ -3,10 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
+import AddToAccount from "@/components/AddToAccount";
 import { useAuth } from "@/context/AuthContext";
 import { getHistory, type RoadmapHistoryItem } from "@/lib/api";
 import { getRoadmapTitle } from "@/lib/roadmap";
 import { useUploadStore } from "@/lib/store";
+import { readUnclaimed } from "@/lib/unclaimed";
 
 /** Rebuilding a roadmap saves another copy, and they all open the same page: keep the newest */
 const newestPerSession = (history: RoadmapHistoryItem[]) =>
@@ -17,15 +19,27 @@ export default function DashboardPage() {
   const clearUploads = useUploadStore((s) => s.clearAll);
   const [history, setHistory] = useState<RoadmapHistoryItem[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [unclaimed, setUnclaimed] = useState<{ sessionId: string; token: string; title: string }[]>([]);
+
+  const loadHistory = () =>
+    getHistory()
+      .then((items) => setHistory(newestPerSession(items)))
+      .catch(() => setFailed(true));
+
+  const loadUnclaimed = () =>
+    setUnclaimed(
+      Object.entries(readUnclaimed()).flatMap(([sessionId, { token, title }]) =>
+        title ? [{ sessionId, token, title }] : []
+      )
+    );
 
   useEffect(() => {
     // Don't show one person's list to the next
     setHistory(null);
     setFailed(false);
     if (!user) return;
-    getHistory()
-      .then((items) => setHistory(newestPerSession(items)))
-      .catch(() => setFailed(true));
+    loadHistory();
+    loadUnclaimed();
   }, [user]);
 
   if (authLoading || (user && !history && !failed)) {
@@ -93,6 +107,37 @@ export default function DashboardPage() {
             );
           })}
         </ul>
+      )}
+
+      {user && unclaimed.length > 0 && (
+        <section className="mt-12">
+          <h2 className="font-display text-xl font-semibold">Made before you signed in</h2>
+          <p className="mt-2 max-w-xl leading-relaxed text-dust">
+            Anyone with the link can open these. Add them to your account to make them private and find them on your
+            other devices.
+          </p>
+          <ul className="mt-4 divide-y divide-rule border-y border-rule">
+            {unclaimed.map(({ sessionId, token, title }) => (
+              <li
+                key={sessionId}
+                className="flex flex-col gap-3 px-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8 sm:px-4"
+              >
+                <Link href={`/roadmap/${sessionId}`} className="link break-words">
+                  {title}
+                </Link>
+                <AddToAccount
+                  sessionId={sessionId}
+                  token={token}
+                  title={title}
+                  onAdded={() => {
+                    loadUnclaimed();
+                    loadHistory();
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </main>
   );

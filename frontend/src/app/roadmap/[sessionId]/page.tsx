@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
+import AddToAccount from "@/components/AddToAccount";
 import ArcRail from "@/components/ArcRail";
 import ChatPanel from "@/components/ChatPanel";
 import FinishSummary from "@/components/FinishSummary";
@@ -13,6 +14,7 @@ import { useAuth } from "@/context/AuthContext";
 import { generateRoadmap, getRoadmap, isNoAccess } from "@/lib/api";
 import { useProgress } from "@/lib/progress";
 import { formatMinutes, getRoadmapTitle, getStepLinks, type RoadmapResponse } from "@/lib/roadmap";
+import { nameUnclaimed, readUnclaimed } from "@/lib/unclaimed";
 
 const WAITING_LINKS = [
   { from: 0, to: 1 },
@@ -94,6 +96,15 @@ export default function RoadmapPage() {
   } = useProgress(sessionId, concepts);
   const { learned } = progress;
 
+  // Set if this roadmap was made in this browser and isn't in an account yet
+  const [claimToken, setClaimToken] = useState<string | null>(null);
+  const [isAdded, setIsAdded] = useState(false);
+  useEffect(() => {
+    if (steps.length === 0) return;
+    nameUnclaimed(sessionId, getRoadmapTitle(steps));
+    setClaimToken(readUnclaimed()[sessionId]?.token ?? null);
+  }, [sessionId, steps]);
+
   if (isNoAccess(error)) return <NoAccess />;
 
   if (genError) {
@@ -154,6 +165,22 @@ export default function RoadmapPage() {
             {learnedCount} of {steps.length} steps learned
             {minutesLeft > 0 && `, about ${formatMinutes(minutesLeft)} to go`}
           </p>
+        </div>
+      )}
+
+      {user && claimToken && (
+        <div className="mt-6 flex max-w-2xl flex-col gap-3 rounded-lg border border-rule px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+          {isAdded ? (
+            <p role="status">Added to My roadmaps. Only you can open it now.</p>
+          ) : (
+            <>
+              <p className="text-dust">
+                Anyone with the link can open this roadmap. Add it to your account to make it private and find it on
+                your other devices.
+              </p>
+              <AddToAccount sessionId={sessionId} token={claimToken} onAdded={() => setIsAdded(true)} />
+            </>
+          )}
         </div>
       )}
 
