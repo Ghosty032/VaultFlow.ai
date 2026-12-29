@@ -24,6 +24,7 @@ import parsers
 import embeddings
 import concept_extractor
 import graph_builder
+import quiz_generator
 import roadmap_generator
 from fastapi import Depends
 
@@ -69,6 +70,10 @@ class DriveRequest(BaseModel):
     file_id: str
     access_token: str
     file_name: str
+
+
+class QuizRequest(BaseModel):
+    concept: str
 
 
 class SessionResponse(BaseModel):
@@ -467,6 +472,38 @@ async def get_session_roadmap(session_id: str):
         "graph": graph_data,
         "roadmap": roadmap,
     }
+
+
+@app.post("/quiz/{session_id}")
+async def get_step_quiz(session_id: str, request: QuizRequest):
+    """Return a few questions about a roadmap step, writing them the first time they're asked for."""
+    materials_at = await db.get_materials_version(session_id)
+    steps = await db.get_roadmap(session_id) or []
+    step = next((s for s in steps if s.get("concept") == request.concept), None)
+    if step is None:
+        raise HTTPException(status_code=404, detail="That step isn't in this roadmap.")
+
+    questions = await db.get_quiz(session_id, request.concept)
+    if not questions:
+        # The page the step points to, plus whatever else covers the concept,
+        # except pages that belong to other steps
+        query_vec = await asyncio.to_thread(embeddings.generate_query_embedding, request.concept)
+        related = await db.semantic_search(session_id, query_vec, top_n=3)
+        chunks = await db.get_session_nir_chunks(session_id)
+        source = [c for c in chunks if c["pointer"] == step.get("pointer")]
+        elsewhere = {s.get("pointer") for s in steps}
+        extra = [c for c in related if c["pointer"] not in elsewhere]
+        notes = [*source, *extra] or related
+        try:
+            questions = await asyncio.to_thread(quiz_generator.generate_quiz, request.concept, notes)
+        except Exception as e:
+            print(f"[{session_id}] Quiz generation failed: {e}")
+            questions = []
+        if not questions:
+            raise HTTPException(status_code=502, detail="Questions couldn't be written for this step.")
+        await db.store_quiz(session_id, request.concept, questions, materials_at)
+
+    return {"concept": request.concept, "questions": questions}
 
 
 # ---------------------------------------------------------------------------

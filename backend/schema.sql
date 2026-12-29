@@ -68,6 +68,15 @@ CREATE TABLE IF NOT EXISTS roadmaps (
 CREATE INDEX IF NOT EXISTS idx_roadmaps_session_id ON roadmaps(session_id);
 CREATE INDEX IF NOT EXISTS idx_roadmaps_user_id ON roadmaps(user_id);
 
+-- Quick checks, written once per step and kept until the materials change
+CREATE TABLE IF NOT EXISTS quizzes (
+    session_id    UUID NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    concept       TEXT NOT NULL,
+    questions     JSONB NOT NULL,
+    materials_at  TIMESTAMPTZ,
+    PRIMARY KEY (session_id, concept)
+);
+
 -- Columns added after the first release
 ALTER TABLE items ADD COLUMN IF NOT EXISTS done_at TIMESTAMPTZ;
 ALTER TABLE concept_graphs ADD COLUMN IF NOT EXISTS materials_at TIMESTAMPTZ;

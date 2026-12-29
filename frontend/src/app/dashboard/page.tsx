@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { getHistory, type RoadmapHistoryItem } from "@/lib/api";
-import { readLearned } from "@/lib/progress";
+import { readProgress } from "@/lib/progress";
 import { getRoadmapTitle } from "@/lib/roadmap";
 import { useUploadStore } from "@/lib/store";
 
@@ -64,7 +64,7 @@ export default function DashboardPage() {
       ) : (
         <ul className="mt-8 divide-y divide-rule border-y border-rule">
           {history?.map((item) => {
-            const saved = readLearned(item.session_id);
+            const saved = readProgress(item.session_id).learned;
             const learned = item.steps.filter((s) => saved.includes(s.concept)).length;
             return (
               <li key={item.id}>
@@ -76,7 +76,11 @@ export default function DashboardPage() {
                     {getRoadmapTitle(item.steps)}
                   </span>
                   <span className="flex-shrink-0 text-sm text-dust">
-                    {learned > 0 ? `${learned} of ${item.steps.length} learned` : `${item.steps.length} steps`},{" "}
+                    {learned === item.steps.length
+                      ? "Finished"
+                      : learned > 0
+                        ? `${learned} of ${item.steps.length} learned`
+                        : `${item.steps.length} steps`},{" "}
                     {new Date(item.created_at).toLocaleDateString(undefined, {
                       day: "numeric",
                       month: "short",

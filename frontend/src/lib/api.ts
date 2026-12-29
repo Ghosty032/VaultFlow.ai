@@ -138,6 +138,22 @@ export async function getRoadmap(sessionId: string) {
   return data;
 }
 
+export interface QuizQuestion {
+  question: string;
+  options: string[];
+  /** Position of the correct option */
+  answer: number;
+  /** The sentence in the notes that proves it */
+  quote: string;
+  pointer: string;
+}
+
+/** Get a few questions about one step. Slow the first time, while they are written. */
+export async function getQuiz(sessionId: string, concept: string): Promise<QuizQuestion[]> {
+  const { data } = await api.post(`/quiz/${sessionId}`, { concept });
+  return data.questions;
+}
+
 /** Get the concept graph for a session */
 export async function getConceptGraph(sessionId: string) {
   const { data } = await api.get(`/graph/${sessionId}`);

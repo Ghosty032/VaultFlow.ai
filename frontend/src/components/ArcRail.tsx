@@ -9,6 +9,8 @@ interface ArcRailProps {
   /** Step whose links to pick out */
   active?: number | null;
   learned?: boolean[];
+  /** Step that was just learned: its links are drawn in as a reward */
+  justLearned?: number | null;
   /** Draw the arcs once on arrival, or keep redrawing them while waiting */
   motion?: "draw" | "loop";
 }
@@ -16,7 +18,7 @@ interface ArcRailProps {
 const RADIUS = 13;
 
 /** The steps as a vertical line of points, with an arc from each prerequisite to the step that needs it. */
-export default function ArcRail({ ys, links, width, height, active = null, learned = [], motion }: ArcRailProps) {
+export default function ArcRail({ ys, links, width, height, active = null, learned = [], justLearned = null, motion }: ArcRailProps) {
   const x = width - RADIUS - 3;
   const longest = Math.max(1, ...links.map((l) => Math.abs(l.to - l.from)));
 
@@ -32,25 +34,31 @@ export default function ArcRail({ ys, links, width, height, active = null, learn
         const reach = (x - RADIUS) * (0.25 + (0.75 * Math.abs(link.to - link.from)) / longest);
         const bend = x - reach / 0.75;
 
-        const tone =
-          active === null
-            ? "stroke-dust/60"
-            : link.to === active
+        const isReward = link.from === justLearned;
+        const isPicked = active !== null && (link.to === active || link.from === active);
+        const isComplete = learned[link.from] && learned[link.to];
+        const tone = isReward
+          ? "stroke-mark"
+          : isPicked
+            ? link.to === active
               ? "stroke-needs"
-              : link.from === active
-                ? "stroke-opens"
+              : "stroke-opens"
+            : isComplete
+              ? "stroke-mark/70"
+              : active === null
+                ? "stroke-dust/60"
                 : "stroke-rule";
-        const picked = active !== null && (link.to === active || link.from === active);
+        const drawn = isReward ? "draw" : motion;
 
         return (
           <path
-            key={`${link.from}-${link.to}`}
+            key={`${link.from}-${link.to}-${drawn}`}
             d={`M ${x} ${y1} C ${bend} ${y1}, ${bend} ${y2}, ${x} ${y2}`}
             pathLength={1}
             fill="none"
-            strokeWidth={picked ? 2.5 : 1.5}
-            className={`transition-colors ${tone} ${motion ? `arc-${motion}` : ""}`}
-            style={motion ? { animationDelay: `${i * 0.12}s` } : undefined}
+            strokeWidth={isReward || isPicked ? 2.5 : 1.5}
+            className={`transition-colors ${tone} ${drawn ? `arc-${drawn}` : ""}`}
+            style={drawn ? { animationDelay: `${i * 0.12}s` } : undefined}
           />
         );
       })}

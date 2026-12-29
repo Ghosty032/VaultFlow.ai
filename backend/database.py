@@ -281,3 +281,30 @@ async def get_user_roadmaps(user_id: str) -> list[dict]:
         user_id,
     )
     return [dict(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Quizzes
+# ---------------------------------------------------------------------------
+
+async def store_quiz(session_id: str, concept: str, questions: list[dict], materials_at: datetime | None) -> None:
+    """Save the questions for a step, replacing any earlier ones."""
+    await _db().execute(
+        """
+        INSERT INTO quizzes (session_id, concept, questions, materials_at) VALUES ($1, $2, $3, $4)
+        ON CONFLICT (session_id, concept) DO UPDATE
+            SET questions = EXCLUDED.questions, materials_at = EXCLUDED.materials_at
+        """,
+        session_id, concept, questions, materials_at,
+    )
+
+
+async def get_quiz(session_id: str, concept: str) -> list[dict] | None:
+    """Retrieve a step's questions, unless materials were added since they were written."""
+    return await _db().fetchval(
+        """
+        SELECT questions FROM quizzes WHERE session_id = $1 AND concept = $2
+            AND materials_at IS NOT DISTINCT FROM (SELECT max(done_at) FROM items WHERE session_id = $1)
+        """,
+        session_id, concept,
+    )

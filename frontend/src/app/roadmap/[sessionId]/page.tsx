@@ -6,9 +6,10 @@ import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import ArcRail from "@/components/ArcRail";
 import ChatPanel from "@/components/ChatPanel";
+import FinishSummary from "@/components/FinishSummary";
 import StepPath from "@/components/StepPath";
 import { generateRoadmap, getRoadmap } from "@/lib/api";
-import { useLearned } from "@/lib/progress";
+import { useProgress } from "@/lib/progress";
 import { formatMinutes, getRoadmapTitle, getStepLinks, type RoadmapResponse } from "@/lib/roadmap";
 
 const WAITING_LINKS = [
@@ -41,7 +42,6 @@ export default function RoadmapPage() {
   const [genError, setGenError] = useState<string | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [draft, setDraft] = useState<{ text: string } | null>(null);
-  const { learned, toggleLearned } = useLearned(sessionId);
 
   // Try to fetch existing roadmap first
   const {
@@ -79,6 +79,9 @@ export default function RoadmapPage() {
 
   const steps = useMemo(() => roadmapData?.roadmap ?? [], [roadmapData]);
   const links = useMemo(() => getStepLinks(steps, roadmapData?.graph?.edges), [steps, roadmapData]);
+  const concepts = useMemo(() => steps.map((s) => s.concept), [steps]);
+  const { progress, setLearned } = useProgress(sessionId, concepts);
+  const { learned } = progress;
 
   if (genError) {
     return (
@@ -117,38 +120,44 @@ export default function RoadmapPage() {
         {getRoadmapTitle(steps)}
       </h1>
 
-      <div className="mt-6 max-w-2xl">
-        <div
-          role="progressbar"
-          aria-label="Steps learned"
-          aria-valuemin={0}
-          aria-valuemax={steps.length}
-          aria-valuenow={learnedCount}
-          className="h-2 overflow-hidden rounded-full bg-board-deep"
-        >
+      {learnedCount === steps.length ? (
+        <FinishSummary steps={steps} links={links} progress={progress} />
+      ) : (
+        <div className="mt-6 max-w-2xl">
           <div
-            className="h-full rounded-full bg-mark transition-[width] duration-500"
-            style={{ width: `${(learnedCount / steps.length) * 100}%` }}
-          />
+            role="progressbar"
+            aria-label="Steps learned"
+            aria-valuemin={0}
+            aria-valuemax={steps.length}
+            aria-valuenow={learnedCount}
+            className="h-2 overflow-hidden rounded-full bg-board-deep"
+          >
+            <div
+              className="h-full rounded-full bg-mark transition-[width] duration-500"
+              style={{ width: `${(learnedCount / steps.length) * 100}%` }}
+            />
+          </div>
+          <p className="mt-2 text-dust">
+            {learnedCount} of {steps.length} steps learned
+            {minutesLeft > 0 && `, about ${formatMinutes(minutesLeft)} to go`}
+          </p>
         </div>
-        <p className="mt-2 text-dust">
-          {learnedCount === steps.length
-            ? "You've learned every step."
-            : `${learnedCount} of ${steps.length} steps learned${
-                minutesLeft > 0 ? `, about ${formatMinutes(minutesLeft)} to go` : ""
-              }`}
-        </p>
-      </div>
+      )}
 
       <p className="mb-3 mt-10 text-sm text-dust">
         Arcs show what the open step <span className="font-bold text-needs">builds on</span> and what it{" "}
         <span className="font-bold text-opens">leads to</span>.
       </p>
       <StepPath
+        sessionId={sessionId}
         steps={steps}
         links={links}
         learned={learned}
-        onToggleLearned={toggleLearned}
+        onSetLearned={(concept, isLearned, score) => {
+          setLearned(concept, isLearned, score);
+          const isFinished = isLearned && concepts.every((c) => c === concept || learned.includes(c));
+          if (isFinished) window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
         onAsk={(question) => {
           setDraft({ text: question });
           setIsChatOpen(true);

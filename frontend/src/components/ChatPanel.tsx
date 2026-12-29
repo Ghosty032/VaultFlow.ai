@@ -90,10 +90,11 @@ export default function ChatPanel({ sessionId, isOpen, onOpenChange, draft, sugg
       <button
         type="button"
         onClick={() => onOpenChange(true)}
-        className="btn-primary fixed bottom-4 right-4 z-40 rounded-full shadow-lg shadow-board-deep sm:bottom-6 sm:right-6"
+        aria-label="Ask your notes"
+        className="btn-primary fixed bottom-4 right-4 z-40 rounded-full p-4 shadow-lg shadow-board-deep sm:bottom-6 sm:right-6 sm:px-5 sm:py-3"
       >
         <MessageCircle className="h-5 w-5" aria-hidden="true" />
-        Ask your notes
+        <span className="hidden sm:inline">Ask your notes</span>
       </button>
     );
   }
