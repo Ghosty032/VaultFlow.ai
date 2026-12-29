@@ -1,24 +1,20 @@
 import type { Metadata } from "next";
-import localFont from "next/font/local";
+import { Atkinson_Hyperlegible, Besley } from "next/font/google";
 import "./globals.css";
 import Providers from "@/components/Providers";
 import Navbar from "@/components/Navbar";
 
-const geistSans = localFont({
-  src: "./fonts/GeistVF.woff",
-  variable: "--font-geist-sans",
-  weight: "100 900",
-});
-const geistMono = localFont({
-  src: "./fonts/GeistMonoVF.woff",
-  variable: "--font-geist-mono",
-  weight: "100 900",
+const display = Besley({ subsets: ["latin"], variable: "--font-display" });
+const body = Atkinson_Hyperlegible({
+  subsets: ["latin"],
+  weight: ["400", "700"],
+  variable: "--font-body",
 });
 
 export const metadata: Metadata = {
-  title: "VaultFlow.ai — AI-Powered Learning Roadmap Generator",
+  title: "VaultFlow.ai: find out what to learn first",
   description:
-    "Upload your study materials and get a structured, step-by-step learning roadmap powered by AI.",
+    "Add your notes, slides and videos, and get a study roadmap in the order the ideas build on each other.",
 };
 
 export default function RootLayout({
@@ -27,15 +23,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-screen bg-black text-white`}
-      >
+    <html lang="en" className={`${display.variable} ${body.variable}`}>
+      <body>
         <Providers>
           <Navbar />
-          <main className="pt-16 min-h-[calc(100vh-64px)]">
-            {children}
-          </main>
+          {children}
         </Providers>
       </body>
     </html>

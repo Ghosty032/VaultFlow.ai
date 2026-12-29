@@ -3,6 +3,7 @@
  * Handles communication with the FastAPI backend.
  */
 import axios from "axios";
+import type { RoadmapStep } from "./roadmap";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001";
 
@@ -155,7 +156,7 @@ export interface RoadmapHistoryItem {
   id: string;
   session_id: string;
   created_at: string;
-  steps: unknown[];
+  steps: RoadmapStep[];
 }
 
 /** Get user roadmap history */

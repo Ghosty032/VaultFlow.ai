@@ -1,68 +1,41 @@
-'use client';
+"use client";
 
-import React from 'react';
-import Link from 'next/link';
-import { useAuth } from '@/context/AuthContext';
-import GoogleSignInButton from '@/components/GoogleSignInButton';
-import { LogOut, User as UserIcon, Loader2 } from 'lucide-react';
+import Link from "next/link";
+import { LogOut } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
+import GoogleSignInButton from "@/components/GoogleSignInButton";
 
 export default function Navbar() {
   const { user, loading, signOut } = useAuth();
 
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 bg-black/40 backdrop-blur-md border-b border-white/10">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-16">
-          <div className="flex items-center">
-            <Link href="/" className="flex items-center space-x-2 group">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center group-hover:scale-110 transition-transform duration-200 shadow-lg shadow-indigo-500/20">
-                <span className="text-white font-bold text-lg">V</span>
-              </div>
-              <span className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-white to-white/60 tracking-tight">
-                VaultFlow<span className="text-indigo-400">.ai</span>
-              </span>
-            </Link>
-          </div>
+    <header className="sticky top-0 z-40 border-b border-rule bg-board">
+      <nav className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+        <Link href="/" className="rounded font-display text-xl font-bold tracking-tight">
+          VaultFlow<span className="text-mark">.ai</span>
+        </Link>
 
-          <div className="flex items-center space-x-4">
-            {loading ? (
-              <Loader2 className="w-5 h-5 text-zinc-400 animate-spin" />
-            ) : user ? (
-              <div className="flex items-center space-x-4">
-                <div className="flex items-center space-x-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10">
-                  {user.picture ? (
-                    <img 
-                      src={user.picture}
-                      alt="Avatar" 
-                      className="w-6 h-6 rounded-full border border-white/20"
-                    />
-                  ) : (
-                    <UserIcon className="w-4 h-4 text-indigo-400" />
-                  )}
-                  <span className="text-sm font-medium text-zinc-300 hidden sm:block">
-                    {user.name || user.email}
-                  </span>
-                </div>
-                <Link 
-                  href="/dashboard"
-                  className="text-sm font-medium text-zinc-400 hover:text-white transition-colors duration-200"
-                >
-                  My Roadmaps
-                </Link>
-                <button
-                  onClick={() => signOut()}
-                  className="p-2 text-zinc-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors duration-200"
-                  title="Sign Out"
-                >
-                  <LogOut className="w-5 h-5" />
-                </button>
-              </div>
-            ) : (
-              <GoogleSignInButton />
-            )}
-          </div>
-        </div>
-      </div>
-    </nav>
+        {!loading &&
+          (user ? (
+            <div className="flex items-center gap-4">
+              <Link href="/dashboard" className="link whitespace-nowrap">
+                My roadmaps
+              </Link>
+              <span className="hidden max-w-[14rem] truncate text-dust sm:block">{user.name || user.email}</span>
+              <button
+                type="button"
+                onClick={() => signOut()}
+                aria-label="Sign out"
+                title="Sign out"
+                className="rounded-lg p-2 text-dust transition-colors hover:bg-board-raised hover:text-chalk"
+              >
+                <LogOut className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <GoogleSignInButton />
+          ))}
+      </nav>
+    </header>
   );
 }

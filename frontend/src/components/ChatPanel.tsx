@@ -1,55 +1,62 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import ReactMarkdown from "react-markdown";
-import { MessageCircle, Send, X, Loader2, Sparkles } from "lucide-react";
+import { MessageCircle, Send, X } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001";
 
 interface Message {
   role: "user" | "assistant";
   content: string;
+  failed?: boolean;
 }
 
 interface ChatPanelProps {
   sessionId: string;
+  isOpen: boolean;
+  onOpenChange: (isOpen: boolean) => void;
+  /** A question to put in the box, ready to edit or send */
+  draft: { text: string } | null;
+  suggestions: string[];
 }
 
-export default function ChatPanel({ sessionId }: ChatPanelProps) {
-  const [isOpen, setIsOpen] = useState(false);
+export default function ChatPanel({ sessionId, isOpen, onOpenChange, draft, suggestions }: ChatPanelProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    if (draft) setInput(draft.text);
+  }, [draft]);
 
-  async function handleSend() {
-    const question = input.trim();
+  useEffect(() => {
+    if (isOpen) inputRef.current?.focus();
+  }, [isOpen, draft]);
+
+  useEffect(() => {
+    messagesRef.current?.scrollTo({ top: messagesRef.current.scrollHeight });
+  }, [messages, isOpen]);
+
+  /** Change the answer being written */
+  const updateAnswer = (change: (answer: Message) => Message) =>
+    setMessages((prev) => [...prev.slice(0, -1), change(prev[prev.length - 1])]);
+
+  async function send(question: string) {
     if (!question || isStreaming) return;
 
     setInput("");
-    setMessages((prev) => [...prev, { role: "user", content: question }]);
     setIsStreaming(true);
-
-    // Add empty assistant message that we'll stream into
-    setMessages((prev) => [...prev, { role: "assistant", content: "" }]);
+    setMessages((prev) => [...prev, { role: "user", content: question }, { role: "assistant", content: "" }]);
 
     try {
-      const url = `${API_BASE}/qa/${sessionId}?q=${encodeURIComponent(question)}`;
-      const response = await fetch(url);
+      const response = await fetch(`${API_BASE}/qa/${sessionId}?q=${encodeURIComponent(question)}`);
+      const reader = response.ok ? response.body?.getReader() : undefined;
+      if (!reader) throw new Error("No answer");
 
-      if (!response.ok) {
-        throw new Error("Failed to get response");
-      }
-
-      const reader = response.body?.getReader();
       const decoder = new TextDecoder();
-
-      if (!reader) throw new Error("No reader");
-
       let buffer = "";
       while (true) {
         const { done, value } = await reader.read();
@@ -60,136 +67,105 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
         buffer = lines.pop() || "";
 
         for (const line of lines) {
-          if (line.startsWith("data: ")) {
-            const payload = line.slice(6).trim();
-            if (payload === "[DONE]") continue;
-            try {
-              const parsed = JSON.parse(payload);
-              if (parsed.token) {
-                setMessages((prev) => {
-                  const updated = [...prev];
-                  const last = updated[updated.length - 1];
-                  if (last?.role === "assistant") {
-                    last.content += parsed.token;
-                  }
-                  return updated;
-                });
-              }
-            } catch {
-              // skip malformed data
-            }
-          }
+          if (!line.startsWith("data: {")) continue;
+          const { token } = JSON.parse(line.slice(6));
+          if (token) updateAnswer((a) => ({ ...a, content: a.content + token }));
         }
       }
     } catch {
-      setMessages((prev) => {
-        const updated = [...prev];
-        const last = updated[updated.length - 1];
-        if (last?.role === "assistant" && !last.content) {
-          last.content = "Sorry, I encountered an error. Please try again.";
-        }
-        return updated;
-      });
+      updateAnswer((a) => ({ ...a, failed: true }));
     } finally {
       setIsStreaming(false);
+      inputRef.current?.focus();
     }
   }
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    send(input.trim());
+  };
 
   if (!isOpen) {
     return (
       <button
-        onClick={() => setIsOpen(true)}
-        className="fixed bottom-6 right-6 w-14 h-14 bg-indigo-600 hover:bg-indigo-500 rounded-full flex items-center justify-center shadow-2xl shadow-indigo-500/30 transition-all hover:scale-110 z-50"
+        type="button"
+        onClick={() => onOpenChange(true)}
+        className="btn-primary fixed bottom-4 right-4 z-40 rounded-full shadow-lg shadow-board-deep sm:bottom-6 sm:right-6"
       >
-        <MessageCircle className="w-6 h-6 text-white" />
+        <MessageCircle className="h-5 w-5" aria-hidden="true" />
+        Ask your notes
       </button>
     );
   }
 
   return (
-    <div className="fixed bottom-6 right-6 w-96 h-[550px] bg-[#12121f]/95 backdrop-blur-xl border border-white/10 rounded-2xl shadow-2xl shadow-black/50 flex flex-col z-50 overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-indigo-500/15 flex items-center justify-center">
-            <Sparkles className="w-4 h-4 text-indigo-400" />
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold text-white">Study Assistant</h3>
-            <p className="text-[10px] text-gray-500">Grounded in your materials</p>
-          </div>
-        </div>
+    <section
+      role="dialog"
+      aria-label="Ask your notes"
+      onKeyDown={(e) => e.key === "Escape" && onOpenChange(false)}
+      className="fixed inset-0 z-50 flex flex-col bg-board-deep sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[min(620px,calc(100dvh-7rem))] sm:w-[400px] sm:rounded-xl sm:border sm:border-rule sm:shadow-2xl sm:shadow-black/40"
+    >
+      <div className="flex items-center justify-between border-b border-rule py-2 pl-4 pr-2">
+        <h2 className="font-display text-lg font-semibold">Ask your notes</h2>
         <button
-          onClick={() => setIsOpen(false)}
-          className="p-1.5 hover:bg-white/10 rounded-lg transition-colors"
+          type="button"
+          onClick={() => onOpenChange(false)}
+          aria-label="Close"
+          className="rounded-lg p-2.5 text-dust transition-colors hover:bg-board-raised hover:text-chalk"
         >
-          <X className="w-4 h-4 text-gray-400" />
+          <X className="h-5 w-5" aria-hidden="true" />
         </button>
       </div>
 
-      {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 scrollbar-thin">
+      <div ref={messagesRef} aria-live="polite" className="flex-1 space-y-5 overflow-y-auto px-4 py-5">
         {messages.length === 0 && (
-          <div className="text-center py-10">
-            <Sparkles className="w-8 h-8 text-indigo-400/50 mx-auto mb-3" />
-            <p className="text-sm text-gray-500">Ask a question about your study materials</p>
-            <p className="text-xs text-gray-600 mt-1">Answers are grounded in your uploaded content</p>
-          </div>
+          <>
+            <p className="text-dust">Answers come only from the materials you added, with the page they came from.</p>
+            <ul className="space-y-2">
+              {suggestions.map((question) => (
+                <li key={question}>
+                  <button type="button" onClick={() => send(question)} className="btn-quiet w-full justify-start text-left">
+                    {question}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
 
-        {messages.map((msg, i) => (
-          <div
-            key={i}
-            className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
-          >
-            <div
-              className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm ${
-                msg.role === "user"
-                  ? "bg-indigo-600 text-white rounded-br-md"
-                  : "bg-white/5 text-gray-300 rounded-bl-md border border-white/5"
-              }`}
-            >
-              {msg.role === "assistant" ? (
-                <div className="prose prose-invert prose-sm max-w-none">
-                  <ReactMarkdown>{msg.content || "…"}</ReactMarkdown>
-                </div>
+        {messages.map((message, i) =>
+          message.role === "user" ? (
+            <p key={i} className="ml-auto w-fit max-w-[85%] break-words rounded-xl bg-board-raised px-4 py-2.5">
+              {message.content}
+            </p>
+          ) : (
+            <div key={i} className="markdown break-words leading-relaxed">
+              <ReactMarkdown>{message.content}</ReactMarkdown>
+              {message.failed ? (
+                <p className="text-fault">
+                  {message.content ? "The answer was cut off." : "No answer came back."} Ask again to retry.
+                </p>
               ) : (
-                msg.content
+                !message.content && <p className="text-dust">Looking through your notes…</p>
               )}
             </div>
-          </div>
-        ))}
-
-        {isStreaming && (
-          <div className="flex items-center gap-2 text-xs text-gray-500 pl-1">
-            <Loader2 className="w-3 h-3 animate-spin" />
-            Thinking…
-          </div>
+          )
         )}
-
-        <div ref={messagesEndRef} />
       </div>
 
-      {/* Input */}
-      <div className="px-4 py-3 border-t border-white/10">
-        <div className="flex gap-2">
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSend()}
-            placeholder="Ask about your materials…"
-            className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-gray-600 focus:outline-none focus:border-indigo-500/50"
-            disabled={isStreaming}
-          />
-          <button
-            onClick={handleSend}
-            disabled={isStreaming || !input.trim()}
-            className="w-10 h-10 bg-indigo-600 hover:bg-indigo-500 disabled:bg-gray-800 disabled:cursor-not-allowed rounded-xl flex items-center justify-center transition-colors"
-          >
-            <Send className="w-4 h-4 text-white" />
-          </button>
-        </div>
-      </div>
-    </div>
+      <form onSubmit={handleSubmit} className="flex gap-2 border-t border-rule p-3">
+        <input
+          ref={inputRef}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          aria-label="Your question"
+          placeholder="Ask a question"
+          className="min-w-0 flex-1 rounded-lg border border-rule bg-board px-4 py-2.5 placeholder:text-dust focus:border-dust"
+        />
+        <button type="submit" disabled={isStreaming || !input.trim()} aria-label="Send" className="btn-primary px-3.5 py-2.5">
+          <Send className="h-5 w-5" aria-hidden="true" />
+        </button>
+      </form>
+    </section>
   );
 }

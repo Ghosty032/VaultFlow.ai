@@ -2,52 +2,100 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --background: #0a0a0f;
-  --foreground: #ededed;
+@layer base {
+  html {
+    color-scheme: dark;
+    scroll-padding-top: 6rem;
+  }
+
+  body {
+    @apply bg-board font-sans text-chalk antialiased;
+  }
+
+  :focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-mark;
+  }
 }
 
-body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: "Inter", system-ui, -apple-system, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-mark px-5 py-3 font-bold text-board-deep
+      transition-colors hover:bg-chalk disabled:cursor-not-allowed disabled:bg-board-raised disabled:text-dust;
+  }
+
+  .btn-quiet {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-rule px-4 py-2.5 text-chalk
+      transition-colors hover:border-dust hover:bg-board-raised disabled:cursor-not-allowed disabled:text-dust
+      disabled:hover:border-rule disabled:hover:bg-transparent;
+  }
+
+  .link {
+    @apply text-chalk underline decoration-rule underline-offset-4 transition-colors hover:decoration-mark;
+  }
+
+  /* AI-written text arrives as Markdown */
+  .markdown > * + * {
+    @apply mt-3;
+  }
+  .markdown ul {
+    @apply list-disc pl-5;
+  }
+  .markdown ol {
+    @apply list-decimal pl-5;
+  }
+  .markdown li + li {
+    @apply mt-1;
+  }
+  .markdown :is(h1, h2, h3, h4) {
+    @apply font-bold;
+  }
+  .markdown code {
+    @apply rounded bg-board-deep px-1.5 py-0.5 text-[0.9em];
+  }
+  .markdown pre {
+    @apply overflow-x-auto rounded-lg bg-board-deep p-3;
+  }
 }
 
-/* Custom scrollbar for the queue */
-.custom-scrollbar::-webkit-scrollbar {
-  width: 4px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 100px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
-}
-
-/* Smooth animations */
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+@keyframes fade-in {
+  from { opacity: 0; }
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.4s ease-out;
+  animation: fade-in 0.4s ease-out;
 }
 
-@keyframes pulse-glow {
-  0%, 100% { box-shadow: 0 0 20px rgba(99, 102, 241, 0.15); }
-  50% { box-shadow: 0 0 40px rgba(99, 102, 241, 0.25); }
+/* Arcs are drawn from the prerequisite to the step that needs it */
+@keyframes draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
 }
 
-.animate-pulse-glow {
-  animation: pulse-glow 3s ease-in-out infinite;
+@keyframes draw-loop {
+  0% { stroke-dashoffset: 1; }
+  45%, 75% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+.arc-draw {
+  stroke-dasharray: 1;
+  animation: draw 0.7s ease-out backwards;
+}
+
+.arc-loop {
+  stroke-dasharray: 1;
+  animation: draw-loop 3.6s ease-in-out infinite backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .arc-loop {
+    animation: none;
+  }
 }

@@ -3,13 +3,18 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Sparkles, ArrowRight, Loader2, Zap } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import DropZone from "@/components/DropZone";
+import ExamplePath from "@/components/ExamplePath";
 import LinkInput from "@/components/LinkInput";
 import ItemQueue from "@/components/ItemQueue";
 import { useUploadStore } from "@/lib/store";
 import { uploadFiles, uploadLinks, uploadDriveFile } from "@/lib/api";
+import { GOOGLE_CLIENT_ID } from "@/lib/google";
 import { useGooglePicker } from "@/hooks/useGooglePicker";
+
+const DRIVE_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_API_KEY || "";
+const driveConfigured = !!(DRIVE_API_KEY && GOOGLE_CLIENT_ID);
 
 export default function UploadPage() {
   const router = useRouter();
@@ -19,8 +24,8 @@ export default function UploadPage() {
   const [error, setError] = useState<string | null>(null);
 
   const { isLoaded, openPicker } = useGooglePicker({
-    apiKey: process.env.NEXT_PUBLIC_GOOGLE_API_KEY || "",
-    clientId: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "",
+    apiKey: DRIVE_API_KEY,
+    clientId: GOOGLE_CLIENT_ID,
     onSelect: (files, token) => {
       files.forEach((file) => addDriveFile(file.id, token, file.name));
     },
@@ -31,7 +36,6 @@ export default function UploadPage() {
     (i) => (i.type === "youtube" || i.type === "webpage") && i.status === "pending"
   );
   const driveItems = items.filter((i) => i.type === "google_drive" && i.status === "pending");
-  const hasItems = items.length > 0;
   const hasPendingItems = fileItems.length > 0 || linkItems.length > 0 || driveItems.length > 0;
 
   const handleSubmit = async () => {
@@ -97,8 +101,8 @@ export default function UploadPage() {
         router.push(`/processing/${sid}`);
       }
     } catch (err: unknown) {
-      const axiosErr = err as { response?: { data?: { detail?: string } }; message?: string };
-      setError(axiosErr?.response?.data?.detail || axiosErr?.message || "Upload failed");
+      const axiosErr = err as { response?: { data?: { detail?: string } } };
+      setError(axiosErr?.response?.data?.detail || "The upload didn't go through. Check your connection and try again.");
       // Retry only what didn't get through; the rest is already on the server
       useUploadStore
         .getState()
@@ -110,109 +114,56 @@ export default function UploadPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#0a0a0f] text-white">
-      {/* Subtle background gradient */}
-      <div className="fixed inset-0 bg-gradient-to-br from-indigo-950/30 via-transparent to-purple-950/20 pointer-events-none" />
+    <main className="mx-auto grid max-w-6xl gap-x-16 gap-y-12 px-4 py-10 sm:px-6 lg:grid-cols-2 lg:py-20">
+      <div>
+        <h1 className="font-display text-4xl font-bold leading-[1.1] tracking-tight sm:text-5xl lg:text-6xl">
+          Find out what to learn first
+        </h1>
+        <p className="mt-5 max-w-md text-lg leading-relaxed text-dust">
+          Add your notes, slides and videos. VaultFlow works out which ideas build on which, and puts them in
+          order.
+        </p>
+      </div>
 
-      <div className="relative max-w-2xl mx-auto px-6 py-16">
-        {/* Header */}
-        <div className="text-center mb-12">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 mb-6">
-            <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-            <span className="text-xs font-medium text-indigo-300">AI-Powered Learning</span>
-          </div>
+      <div className="space-y-6 lg:row-span-2">
+        <DropZone />
+        <LinkInput />
 
-          <h1 className="text-4xl sm:text-5xl font-bold mb-4">
-            <span className="bg-gradient-to-r from-white via-white to-gray-400 bg-clip-text text-transparent">
-              VaultFlow
-            </span>
-            <span className="bg-gradient-to-r from-indigo-400 to-purple-400 bg-clip-text text-transparent">
-              .ai
-            </span>
-          </h1>
-
-          <p className="text-gray-400 text-lg max-w-md mx-auto">
-            Upload your study materials and get a structured learning roadmap in minutes.
-          </p>
-        </div>
-
-        {/* Upload sections */}
-        <div className="space-y-6">
-          {/* Drag & Drop */}
-          <DropZone />
-
-          {/* Link Input */}
-          <LinkInput />
-
-          {/* Google Drive */}
+        {driveConfigured ? (
           <button
             type="button"
             onClick={openPicker}
             disabled={!isLoaded || isSubmitting}
-            className="
-              w-full flex items-center gap-3 px-5 py-3.5 rounded-xl
-              bg-[#4285F4]/10 border border-[#4285F4]/20
-              text-[#4285F4] hover:bg-[#4285F4]/20
-              transition-all
-              disabled:opacity-50 disabled:cursor-not-allowed
-            "
+            className="btn-quiet w-full"
           >
-            <Zap className="w-5 h-5" />
-            <span className="text-sm font-medium">Import from Google Drive</span>
-            {isLoaded ? (
-              <span className="ml-auto text-[10px] uppercase tracking-wider font-bold opacity-60">Connected</span>
-            ) : (
-              <Loader2 className="ml-auto w-4 h-4 animate-spin opacity-40" />
-            )}
+            Choose from Google Drive
           </button>
+        ) : (
+          <p className="text-sm text-dust">Google Drive import isn&apos;t set up yet.</p>
+        )}
 
-          {/* Queue */}
-          <ItemQueue />
+        <ItemQueue />
 
-          {/* Error */}
-          {error && (
-            <div className="px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/20 text-sm text-red-300">
-              {error}
-            </div>
-          )}
+        {error && (
+          <p role="alert" className="rounded-lg border border-fault/50 px-4 py-3 text-fault">
+            {error}
+          </p>
+        )}
 
-          {/* Submit button */}
-          {hasItems && (
-            <button
-              onClick={handleSubmit}
-              disabled={isSubmitting || !hasPendingItems}
-              className="
-                w-full flex items-center justify-center gap-2
-                px-6 py-4 rounded-xl font-semibold text-base
-                bg-gradient-to-r from-indigo-600 to-purple-600
-                hover:from-indigo-500 hover:to-purple-500
-                disabled:from-gray-700 disabled:to-gray-700 disabled:cursor-not-allowed
-                text-white
-                transition-all duration-300
-                shadow-lg shadow-indigo-500/20
-                hover:shadow-indigo-500/30
-              "
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                  Processing...
-                </>
-              ) : (
-                <>
-                  Generate Learning Roadmap
-                  <ArrowRight className="w-5 h-5" />
-                </>
-              )}
-            </button>
-          )}
-        </div>
-
-        {/* Footer hint */}
-        <p className="text-center text-xs text-gray-600 mt-10">
-          Supports PDF, DOCX, PPTX, VTT, SRT, Markdown, YouTube links, and web articles.
-        </p>
+        {items.length > 0 && (
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={isSubmitting || !hasPendingItems}
+            className="btn-primary w-full py-4 text-lg"
+          >
+            {isSubmitting && <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />}
+            {isSubmitting ? "Uploading" : sessionId ? "Add to my roadmap" : "Build my roadmap"}
+          </button>
+        )}
       </div>
+
+      <ExamplePath />
     </main>
   );
 }

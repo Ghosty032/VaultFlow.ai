@@ -37,12 +37,12 @@ export default function GoogleSignInButton() {
   }, [signIn]);
 
   if (!GOOGLE_CLIENT_ID) {
-    return <span className="text-sm text-zinc-500">Sign-in not set up</span>;
+    return <span className="text-sm text-dust">Sign-in not set up</span>;
   }
 
   return (
     <div className="flex items-center space-x-3">
-      {error && <span role="alert" className="text-sm text-red-400">{error}</span>}
+      {error && <span role="alert" className="text-sm text-fault">{error}</span>}
       <div ref={buttonRef} />
     </div>
   );
