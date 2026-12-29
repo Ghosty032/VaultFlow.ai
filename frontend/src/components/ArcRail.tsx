@@ -13,12 +13,14 @@ interface ArcRailProps {
   justLearned?: number | null;
   /** Draw the arcs once on arrival, or keep redrawing them while waiting */
   motion?: "draw" | "loop";
+  /** Turn off when the points aren't in a set order */
+  numbered?: boolean;
 }
 
 const RADIUS = 13;
 
 /** The steps as a vertical line of points, with an arc from each prerequisite to the step that needs it. */
-export default function ArcRail({ ys, links, width, height, active = null, learned = [], justLearned = null, motion }: ArcRailProps) {
+export default function ArcRail({ ys, links, width, height, active = null, learned = [], justLearned = null, motion, numbered = true }: ArcRailProps) {
   const x = width - RADIUS - 3;
   const longest = Math.max(1, ...links.map((l) => Math.abs(l.to - l.from)));
 
@@ -74,15 +76,17 @@ export default function ArcRail({ ys, links, width, height, active = null, learn
               learned[i] ? "fill-mark stroke-mark" : `fill-board ${i === active ? "stroke-chalk" : "stroke-dust"}`
             }`}
           />
-          <text
-            x={x}
-            y={y}
-            dy="0.36em"
-            textAnchor="middle"
-            className={`text-[13px] font-bold ${learned[i] ? "fill-board-deep" : "fill-chalk"}`}
-          >
-            {i + 1}
-          </text>
+          {numbered && (
+            <text
+              x={x}
+              y={y}
+              dy="0.36em"
+              textAnchor="middle"
+              className={`text-[13px] font-bold ${learned[i] ? "fill-board-deep" : "fill-chalk"}`}
+            >
+              {i + 1}
+            </text>
+          )}
         </g>
       ))}
     </svg>

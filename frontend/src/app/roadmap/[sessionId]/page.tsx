@@ -14,6 +14,7 @@ import { useAuth } from "@/context/AuthContext";
 import { generateRoadmap, getRoadmap, isNoAccess } from "@/lib/api";
 import { useProgress } from "@/lib/progress";
 import { formatMinutes, getRoadmapTitle, getStepLinks, type RoadmapResponse } from "@/lib/roadmap";
+import { signInHref } from "@/lib/signIn";
 import { nameUnclaimed, readUnclaimed } from "@/lib/unclaimed";
 
 const WAITING_LINKS = [
@@ -42,7 +43,7 @@ function Building() {
 
 export default function RoadmapPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, expired } = useAuth();
   const [isGenerating, setIsGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -168,9 +169,18 @@ export default function RoadmapPage() {
         </div>
       )}
 
-      {user && claimToken && (
+      {claimToken && (
         <div className="mt-6 flex max-w-2xl flex-col gap-3 rounded-lg border border-rule px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-          {isAdded ? (
+          {!user ? (
+            <>
+              <p className="text-dust">
+                Sign in to keep this roadmap, make it private and pick up where you left off on any device.
+              </p>
+              <Link href={signInHref(`/roadmap/${sessionId}`)} className="btn-quiet flex-shrink-0 self-start sm:self-auto">
+                Sign in
+              </Link>
+            </>
+          ) : isAdded ? (
             <p role="status">Added to My roadmaps. Only you can open it now.</p>
           ) : (
             <>
@@ -204,14 +214,24 @@ export default function RoadmapPage() {
         }}
       />
 
-      {(saveFailed || loadFailed) && (
+      {(expired || saveFailed || loadFailed) && (
         <p
           role="alert"
           className="fixed bottom-4 left-4 right-20 z-40 rounded-lg border border-fault/50 bg-board-deep px-4 py-3 text-fault sm:bottom-6 sm:left-6 sm:right-auto sm:max-w-md"
         >
-          {saveFailed
-            ? "That change wasn't saved. Check your connection, then try again."
-            : "Your saved progress couldn't be loaded. Refresh the page to try again."}
+          {expired ? (
+            <>
+              Your sign-in ran out.{" "}
+              <Link href={signInHref(`/roadmap/${sessionId}`)} className="link">
+                Sign in again
+              </Link>{" "}
+              to see and save your progress.
+            </>
+          ) : saveFailed ? (
+            "That change wasn't saved. Check your connection, then try again."
+          ) : (
+            "Your saved progress couldn't be loaded. Refresh the page to try again."
+          )}
         </p>
       )}
 

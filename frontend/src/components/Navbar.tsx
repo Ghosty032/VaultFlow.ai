@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { LogOut } from "lucide-react";
+import { usePathname } from "next/navigation";
+import AccountMenu from "@/components/AccountMenu";
 import { useAuth } from "@/context/AuthContext";
-import GoogleSignInButton from "@/components/GoogleSignInButton";
+import { signInHref } from "@/lib/signIn";
 
 export default function Navbar() {
-  const { user, loading, signOut } = useAuth();
+  const { user, loading } = useAuth();
+  const pathname = usePathname();
 
   return (
     <header className="sticky top-0 z-40 border-b border-rule bg-board">
@@ -17,23 +19,18 @@ export default function Navbar() {
 
         {!loading &&
           (user ? (
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-4 sm:gap-5">
               <Link href="/dashboard" className="link whitespace-nowrap">
                 My roadmaps
               </Link>
-              <span className="hidden max-w-[14rem] truncate text-dust sm:block">{user.name || user.email}</span>
-              <button
-                type="button"
-                onClick={() => signOut()}
-                aria-label="Sign out"
-                title="Sign out"
-                className="rounded-lg p-2 text-dust transition-colors hover:bg-board-raised hover:text-chalk"
-              >
-                <LogOut className="h-5 w-5" aria-hidden="true" />
-              </button>
+              <AccountMenu user={user} />
             </div>
           ) : (
-            <GoogleSignInButton />
+            pathname !== "/sign-in" && (
+              <Link href={signInHref(pathname)} className="btn-quiet py-2">
+                Sign in
+              </Link>
+            )
           ))}
       </nav>
     </header>

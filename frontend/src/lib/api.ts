@@ -31,6 +31,16 @@ api.interceptors.request.use((config) => {
 /** Whether a request was refused because the roadmap is someone else's, or doesn't exist */
 export const isNoAccess = (error: unknown) => axios.isAxiosError(error) && error.response?.status === 403;
 
+/** Call back when the server turns down the current login. Returns a function that stops it. */
+export function onLoginRejected(callback: () => void) {
+  const id = api.interceptors.response.use(undefined, (error) => {
+    const sent = error.config?.headers?.Authorization;
+    if (error.response?.status === 401 && sent && sent === `Bearer ${getAuthToken()}`) callback();
+    return Promise.reject(error);
+  });
+  return () => api.interceptors.response.eject(id);
+}
+
 export interface User {
   id: string;
   email: string | null;

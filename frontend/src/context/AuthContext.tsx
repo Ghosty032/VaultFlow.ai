@@ -6,6 +6,7 @@ import {
   exchangeGoogleCredential,
   getAuthToken,
   getCurrentUser,
+  onLoginRejected,
   revokeLogin,
   setAuthToken,
 } from '@/lib/api';
@@ -14,6 +15,8 @@ import { useUploadStore } from '@/lib/store';
 interface AuthContextType {
   user: User | null;
   loading: boolean;
+  /** Whether the last login ran out, rather than being signed out of */
+  expired: boolean;
   signIn: (googleCredential: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -23,6 +26,17 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [expired, setExpired] = useState(false);
+
+  useEffect(
+    () =>
+      onLoginRejected(() => {
+        setAuthToken(null);
+        setUser(null);
+        setExpired(true);
+      }),
+    []
+  );
 
   // Restore the previous login, if there is one
   useEffect(() => {
@@ -32,9 +46,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     getCurrentUser()
       .then(setUser)
-      .catch((err) => {
-        // Forget the token only if it was rejected, not if the server is unreachable
-        if (err?.response?.status === 401) setAuthToken(null);
+      .catch(() => {
+        // A rejected login is dealt with above. If the server is unreachable, keep the token for next time.
       })
       .finally(() => setLoading(false));
   }, []);
@@ -43,6 +56,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { token, user } = await exchangeGoogleCredential(googleCredential);
     setAuthToken(token);
     setUser(user);
+    setExpired(false);
   }, []);
 
   const signOut = useCallback(async () => {
@@ -58,7 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, loading, expired, signIn, signOut }}>
       {children}
     </AuthContext.Provider>
   );

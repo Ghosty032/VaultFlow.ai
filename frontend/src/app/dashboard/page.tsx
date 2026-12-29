@@ -7,6 +7,7 @@ import AddToAccount from "@/components/AddToAccount";
 import { useAuth } from "@/context/AuthContext";
 import { getHistory, type RoadmapHistoryItem } from "@/lib/api";
 import { getRoadmapTitle } from "@/lib/roadmap";
+import { signInHref } from "@/lib/signIn";
 import { useUploadStore } from "@/lib/store";
 import { readUnclaimed } from "@/lib/unclaimed";
 
@@ -62,13 +63,19 @@ export default function DashboardPage() {
       </div>
 
       {!user ? (
-        <p className="mt-6 max-w-md text-lg leading-relaxed text-dust">
-          Sign in to see the roadmaps you&apos;ve made. You can still{" "}
-          <Link href="/" className="link">
-            make one without signing in
-          </Link>
-          .
-        </p>
+        <>
+          <p className="mt-6 max-w-md text-lg leading-relaxed text-dust">
+            Sign in to see the roadmaps you&apos;ve made, on any device.
+          </p>
+          <div className="mt-8 flex flex-wrap items-center gap-5">
+            <Link href={signInHref("/dashboard")} className="btn-primary">
+              Sign in
+            </Link>
+            <Link href="/" className="link">
+              Make one without signing in
+            </Link>
+          </div>
+        </>
       ) : failed ? (
         <p role="alert" className="mt-6 text-lg text-fault">
           Your roadmaps couldn&apos;t be loaded. Refresh the page to try again.
