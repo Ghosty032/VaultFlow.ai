@@ -114,7 +114,7 @@ function QueueItemRow({ item }: { item: QueueItem }) {
 }
 
 export default function ItemQueue() {
-  const { items, getRemainingSlots } = useUploadStore();
+  const { items, sessionId, clearAll, getRemainingSlots } = useUploadStore();
   const remaining = getRemainingSlots();
 
   if (items.length === 0) return null;
@@ -123,6 +123,16 @@ export default function ItemQueue() {
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-medium text-gray-300">Upload Queue</h3>
+        {/* Once uploaded, anything added joins the same roadmap */}
+        {sessionId && (
+          <button
+            type="button"
+            onClick={clearAll}
+            className="ml-auto mr-3 text-xs text-gray-400 hover:text-white transition-colors"
+          >
+            Start a new roadmap
+          </button>
+        )}
         <span
           className={`
             text-xs font-mono px-2.5 py-1 rounded-lg

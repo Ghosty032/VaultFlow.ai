@@ -6,7 +6,7 @@ import { GOOGLE_API_URL, GOOGLE_IDENTITY_URL, loadScript } from '@/lib/google';
 interface UseGooglePickerProps {
   apiKey: string;
   clientId: string;
-  onSelect: (fileId: string, accessToken: string, fileName: string) => void;
+  onSelect: (files: { id: string; name: string }[], accessToken: string) => void;
 }
 
 export function useGooglePicker({ apiKey, clientId, onSelect }: UseGooglePickerProps) {
@@ -55,8 +55,7 @@ export function useGooglePicker({ apiKey, clientId, onSelect }: UseGooglePickerP
         .setDeveloperKey(apiKey)
         .setCallback((data) => {
           if (data.action === google.picker.Action.PICKED) {
-            const doc = data.docs[0];
-            onSelect(doc.id, token, doc.name);
+            onSelect(data.docs, token);
           }
         })
         .build();

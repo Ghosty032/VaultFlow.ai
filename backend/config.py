@@ -21,6 +21,8 @@ NVIDIA_NIM_BASE_URL = os.getenv("NVIDIA_NIM_BASE_URL", "https://integrate.api.nv
 NVIDIA_LLM_MODEL = os.getenv("NVIDIA_LLM_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b")
 # Reasoning spends the token budget before the JSON answer starts
 LLM_EXTRA_BODY = {"chat_template_kwargs": {"enable_thinking": False}}
+# A roadmap takes three calls, and the site gives up after 5 minutes
+LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "90"))
 
 # Local embeddings. Vectors from different models can't be compared, so
 # changing this means re-embedding everything already stored.

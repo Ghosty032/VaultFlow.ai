@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS items (
     drive_file_id  TEXT,
     status         TEXT NOT NULL DEFAULT 'pending',
     error_message  TEXT,
+    done_at        TIMESTAMPTZ,
     submitted_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_items_session_id ON items(session_id);
@@ -52,7 +53,8 @@ CREATE INDEX IF NOT EXISTS idx_nir_chunks_item_id ON nir_chunks(item_id);
 CREATE TABLE IF NOT EXISTS concept_graphs (
     session_id  UUID PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
     concepts    JSONB NOT NULL,
-    edges       JSONB NOT NULL
+    edges       JSONB NOT NULL,
+    materials_at TIMESTAMPTZ
 );
 
 CREATE TABLE IF NOT EXISTS roadmaps (
@@ -60,7 +62,13 @@ CREATE TABLE IF NOT EXISTS roadmaps (
     session_id  UUID NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
     user_id     UUID REFERENCES users(id) ON DELETE SET NULL,
     steps       JSONB NOT NULL,
+    materials_at TIMESTAMPTZ,            -- newest items.done_at when this was built; differs once files are added
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_roadmaps_session_id ON roadmaps(session_id);
 CREATE INDEX IF NOT EXISTS idx_roadmaps_user_id ON roadmaps(user_id);
+
+-- Columns added after the first release
+ALTER TABLE items ADD COLUMN IF NOT EXISTS done_at TIMESTAMPTZ;
+ALTER TABLE concept_graphs ADD COLUMN IF NOT EXISTS materials_at TIMESTAMPTZ;
+ALTER TABLE roadmaps ADD COLUMN IF NOT EXISTS materials_at TIMESTAMPTZ;

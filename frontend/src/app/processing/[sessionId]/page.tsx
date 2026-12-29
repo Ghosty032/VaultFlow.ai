@@ -161,6 +161,7 @@ export default function ProcessingPage() {
   const router = useRouter();
   const sessionId = params.sessionId as string;
   const clearAll = useUploadStore((s) => s.clearAll);
+  const updateFromSession = useUploadStore((s) => s.updateFromSession);
 
   // ─── Facts state ───
   const [facts, setFacts] = useState<string[]>(SEED_FACTS);
@@ -228,6 +229,11 @@ export default function ProcessingPage() {
     );
     setStatusLabel(STATUS_LABELS[labelIndex]);
   }, [sessionData]);
+
+  // ─── Keep the upload queue's statuses in step ───
+  useEffect(() => {
+    if (sessionData) updateFromSession(sessionData);
+  }, [sessionData, updateFromSession]);
 
   // ─── Navigate on completion ───
   useEffect(() => {

@@ -7,7 +7,7 @@ the LLM response via SSE.
 import json
 from openai import OpenAI
 
-from config import LLM_EXTRA_BODY, NVIDIA_NIM_API_KEY, NVIDIA_NIM_BASE_URL, NVIDIA_LLM_MODEL
+from config import LLM_EXTRA_BODY, LLM_TIMEOUT_SECONDS, NVIDIA_NIM_API_KEY, NVIDIA_NIM_BASE_URL, NVIDIA_LLM_MODEL
 
 _client: OpenAI | None = None
 
@@ -18,6 +18,8 @@ def _get_client() -> OpenAI:
         _client = OpenAI(
             api_key=NVIDIA_NIM_API_KEY,
             base_url=NVIDIA_NIM_BASE_URL,
+            timeout=LLM_TIMEOUT_SECONDS,
+            max_retries=1,
         )
     return _client
 

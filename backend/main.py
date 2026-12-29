@@ -3,13 +3,16 @@ VaultFlow.ai — FastAPI Main Application
 API gateway for file uploads, link submissions, and session management.
 """
 import asyncio
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import datetime
+from functools import partial
 from pathlib import Path
 import io
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
-from fastapi import FastAPI, UploadFile, File, BackgroundTasks, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -72,86 +75,44 @@ class SessionResponse(BaseModel):
     session_id: str
 
 
-async def _process_drive_item(item_id: str, file_id: str, access_token: str, filename: str):
-    """Background task: download from Drive, then parse/embed."""
-    try:
-        await db.update_item_status(item_id, "processing")
-        
-        # 1. Initialize Drive service with the user's token
-        from google.oauth2.credentials import Credentials
-        creds = Credentials(token=access_token)
-        service = build("drive", "v3", credentials=creds)
-
-        # 2. Download file content
-        request = service.files().get_media(fileId=file_id)
-        file_stream = io.BytesIO()
-        downloader = MediaIoBaseDownload(file_stream, request)
-        
-        done = False
-        while not done:
-            _, done = downloader.next_chunk()
-            
-        file_bytes = file_stream.getvalue()
-        ext = _get_extension(filename)
-
-        # 3. Parse and Store
-        chunks = parsers.parse_file(file_bytes, filename, ext, item_id)
-        if chunks:
-            await db.insert_nir_chunks(chunks)
-            await _embed_chunks(item_id)
-            
-        await db.update_item_status(item_id, "done")
-    except Exception as e:
-        await db.update_item_status(item_id, "error", str(e))
-
-
 # ---------------------------------------------------------------------------
 # Background tasks
 # ---------------------------------------------------------------------------
 
-async def _embed_chunks(item_id: str) -> None:
-    """Generate embeddings for all chunks of an item."""
-    chunks = await db.get_chunks_without_embeddings(item_id)
-    if not chunks:
-        return
+def _parse_drive_file(file_id: str, access_token: str, filename: str, item_id: str) -> list[dict]:
+    """Download a file from Drive with the user's token and parse it."""
+    from google.oauth2.credentials import Credentials
 
-    texts = [c["text_content"] for c in chunks]
-    try:
-        vecs = await asyncio.to_thread(embeddings.generate_embeddings_batch, texts)
-        for chunk, vec in zip(chunks, vecs):
-            await db.update_chunk_embedding(chunk["chunk_id"], vec)
-    except Exception as e:
-        # Embedding failure is non-fatal — parsing still succeeded
-        print(f"[WARN] Embedding failed for item {item_id}: {e}")
+    service = build("drive", "v3", credentials=Credentials(token=access_token))
+    file_stream = io.BytesIO()
+    downloader = MediaIoBaseDownload(file_stream, service.files().get_media(fileId=file_id))
+    done = False
+    while not done:
+        _, done = downloader.next_chunk()
+
+    return parsers.parse_file(file_stream.getvalue(), filename, _get_extension(filename), item_id)
 
 
-async def _process_file_item(item_id: str, file_bytes: bytes, filename: str, file_type: str):
-    """Background task: parse a file, store NIR chunks, then embed."""
-    try:
-        await db.update_item_status(item_id, "processing")
-        chunks = parsers.parse_file(file_bytes, filename, file_type, item_id)
-        if chunks:
-            await db.insert_nir_chunks(chunks)
-            await _embed_chunks(item_id)
-        await db.update_item_status(item_id, "done")
-    except Exception as e:
-        await db.update_item_status(item_id, "error", str(e))
-
-
-async def _process_link_item(item_id: str, url: str, link_type: str):
-    """Background task: parse a link, store NIR chunks, then embed."""
+async def _process_item(item_id: str, parse: Callable[[], Awaitable[list[dict]]]) -> None:
+    """
+    Background task: parse an item, embed its text and store both.
+    An item is only "done" once it can be searched; a failed one leaves nothing behind.
+    """
     try:
         await db.update_item_status(item_id, "processing")
-        if link_type == "youtube":
-            chunks = parsers.parse_youtube(url, item_id)
-        else:
-            chunks = await parsers.parse_webpage(url, item_id)
-        if chunks:
-            await db.insert_nir_chunks(chunks)
-            await _embed_chunks(item_id)
+        chunks = await parse()
+        if not chunks:
+            raise ValueError("No readable text found.")
+        try:
+            vectors = await asyncio.to_thread(
+                embeddings.generate_embeddings_batch, [c["text_content"] for c in chunks]
+            )
+        except Exception as e:
+            raise RuntimeError(f"Could not prepare this for search: {e}") from e
+        await db.insert_nir_chunks(chunks, vectors)
         await db.update_item_status(item_id, "done")
     except Exception as e:
-        await db.update_item_status(item_id, "error", str(e))
+        await db.update_item_status(item_id, "error", str(e) or type(e).__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -170,11 +131,13 @@ def _classify_url(url: str) -> str:
     return "webpage"
 
 
-async def _get_or_create_session(session_id: str | None) -> str:
-    """Return existing session_id or create a new session."""
+async def _get_or_create_session(session_id: str | None, user: dict | None) -> str:
+    """Return session_id if that session exists, or create one when none was given."""
     if session_id:
+        if not await db.session_exists(session_id):
+            raise HTTPException(status_code=404, detail="That upload no longer exists. Please start a new one.")
         return session_id
-    session = await db.create_session()
+    session = await db.create_session(user_id=user["id"] if user else None)
     return session["id"]
 
 
@@ -199,13 +162,10 @@ async def _check_session_capacity(session_id: str, new_count: int):
 async def upload_files(
     background_tasks: BackgroundTasks,
     files: list[UploadFile] = File(...),
-    session_id: str | None = None,
+    session_id: str | None = Form(None),
     user: dict | None = Depends(get_current_user),
 ):
-    if not session_id:
-        session = await db.create_session(user_id=user["id"] if user else None)
-        session_id = session["id"]
-    # Validate file types
+    """Accept files and queue them for parsing. Rejects the whole batch if any file isn't allowed."""
     for f in files:
         ext = _get_extension(f.filename or "")
         if ext not in ALLOWED_EXTENSIONS:
@@ -213,29 +173,27 @@ async def upload_files(
                 status_code=400,
                 detail=f"Unsupported file type: .{ext}. Allowed: {', '.join(ALLOWED_EXTENSIONS)}",
             )
-
-    sid = await _get_or_create_session(session_id)
-    await _check_session_capacity(sid, len(files))
-
-    for f in files:
-        ext = _get_extension(f.filename or "")
-        file_bytes = await f.read()
-
-        # Check file size
-        size_mb = len(file_bytes) / (1024 * 1024)
+        size_mb = (f.size or 0) / (1024 * 1024)
         if size_mb > MAX_FILE_SIZE_MB:
             raise HTTPException(
                 status_code=400,
                 detail=f"File {f.filename} is {size_mb:.1f} MB, max is {MAX_FILE_SIZE_MB} MB.",
             )
 
+    sid = await _get_or_create_session(session_id, user)
+    await _check_session_capacity(sid, len(files))
+
+    for f in files:
+        ext = _get_extension(f.filename or "")
+        file_bytes = await f.read()
         item = await db.create_item(
             session_id=sid,
             item_type="file",
             original_name=f.filename,
             file_type=ext,
         )
-        background_tasks.add_task(_process_file_item, item["id"], file_bytes, f.filename, ext)
+        parse = partial(asyncio.to_thread, parsers.parse_file, file_bytes, f.filename, ext, item["id"])
+        background_tasks.add_task(_process_item, item["id"], parse)
 
     return SessionResponse(session_id=sid)
 
@@ -244,12 +202,13 @@ async def upload_files(
 async def upload_links(
     background_tasks: BackgroundTasks,
     request: LinksRequest,
+    user: dict | None = Depends(get_current_user),
 ):
     """Accept a list of URLs (YouTube + web pages) and queue for parsing."""
     if not request.urls:
         raise HTTPException(status_code=400, detail="No URLs provided.")
 
-    sid = await _get_or_create_session(request.session_id)
+    sid = await _get_or_create_session(request.session_id, user)
     await _check_session_capacity(sid, len(request.urls))
 
     for url in request.urls:
@@ -260,7 +219,11 @@ async def upload_links(
             original_name=url,
             file_type=None,
         )
-        background_tasks.add_task(_process_link_item, item["id"], url, link_type)
+        if link_type == "youtube":
+            parse = partial(asyncio.to_thread, parsers.parse_youtube, url, item["id"])
+        else:
+            parse = partial(parsers.parse_webpage, url, item["id"])
+        background_tasks.add_task(_process_item, item["id"], parse)
 
     return SessionResponse(session_id=sid)
 
@@ -272,11 +235,8 @@ async def upload_drive(
     user: dict | None = Depends(get_current_user),
 ):
     """Accept a Google Drive file ID + token and queue for download/parsing."""
-    if not request.session_id:
-        session = await db.create_session(user_id=user["id"] if user else None)
-        sid = session["id"]
-    else:
-        sid = request.session_id
+    sid = await _get_or_create_session(request.session_id, user)
+    await _check_session_capacity(sid, 1)
 
     item = await db.create_item(
         session_id=sid,
@@ -284,14 +244,11 @@ async def upload_drive(
         original_name=request.file_name,
         drive_file_id=request.file_id,
     )
-    
-    background_tasks.add_task(
-        _process_drive_item, 
-        item["id"], 
-        request.file_id, 
-        request.access_token, 
-        request.file_name
+    parse = partial(
+        asyncio.to_thread,
+        _parse_drive_file, request.file_id, request.access_token, request.file_name, item["id"],
     )
+    background_tasks.add_task(_process_item, item["id"], parse)
 
     return SessionResponse(session_id=sid)
 
@@ -366,7 +323,7 @@ async def search_chunks(session_id: str, q: str, top_n: int = 10):
     if not q.strip():
         raise HTTPException(status_code=400, detail="Query parameter 'q' is required.")
 
-    query_vec = embeddings.generate_query_embedding(q)
+    query_vec = await asyncio.to_thread(embeddings.generate_query_embedding, q)
     results = await db.semantic_search(session_id, query_vec, top_n)
     return {
         "session_id": session_id,
@@ -379,62 +336,44 @@ async def search_chunks(session_id: str, q: str, top_n: int = 10):
 # Phase 3: Concept extraction + prerequisite graph
 # ---------------------------------------------------------------------------
 
+async def _build_concept_graph(session_id: str, chunks: list[dict], materials_at: datetime | None) -> dict:
+    """Extract concepts with the LLM, work out prerequisites, and store the graph."""
+    print(f"[{session_id}] Extracting concepts...")
+    concepts = await asyncio.to_thread(concept_extractor.extract_concepts, chunks)
+    if not concepts:
+        raise HTTPException(status_code=500, detail="LLM failed to extract concepts.")
+
+    try:
+        hints = await asyncio.to_thread(embeddings.similarity_hints, [c["concept"] for c in concepts])
+    except Exception as e:
+        print(f"[{session_id}] Continuing without similarity hints: {e}")
+        hints = []
+
+    refined = await asyncio.to_thread(concept_extractor.refine_prerequisites, concepts, hints)
+    G = graph_builder.build_graph(refined)
+    graph_data = graph_builder.get_graph_data(G)
+    print(f"[{session_id}] Graph built: {len(graph_data['nodes'])} nodes, {len(graph_data['edges'])} edges.")
+
+    edges = graph_builder.get_graph_edges(G)
+    if edges:
+        await db.insert_concept_edges(session_id, edges, refined, materials_at)
+    return graph_data
+
+
 @app.post("/concepts/{session_id}")
 async def extract_session_concepts(session_id: str):
     """
     Extract concepts from a session's NIR chunks using the LLM,
     build a prerequisite graph, and return the result.
     """
-    import concept_extractor
-    import graph_builder
-
-    # 1. Get all NIR chunks for the session
+    materials_at = await db.get_materials_version(session_id)
     chunks = await db.get_session_nir_chunks(session_id)
     if not chunks:
         raise HTTPException(status_code=404, detail="No NIR chunks found for this session.")
 
-    # 2. Extract concepts via LLM (pass 1)
-    concepts = concept_extractor.extract_concepts(chunks)
-    if not concepts:
-        raise HTTPException(status_code=500, detail="LLM failed to extract concepts.")
-
-    # 3. Build similarity hints using embeddings
-    similarity_hints: list[dict] = []
-    try:
-        for i, c1 in enumerate(concepts):
-            for c2 in concepts[i + 1 :]:
-                # Use concept name as the query against all chunks
-                vec1 = embeddings.generate_query_embedding(c1["concept"])
-                vec2 = embeddings.generate_query_embedding(c2["concept"])
-                # Cosine similarity between concept embeddings
-                dot = sum(a * b for a, b in zip(vec1, vec2))
-                mag1 = sum(a * a for a in vec1) ** 0.5
-                mag2 = sum(a * a for a in vec2) ** 0.5
-                score = dot / (mag1 * mag2) if mag1 and mag2 else 0
-                if score > 0.7:  # High similarity threshold
-                    similarity_hints.append({
-                        "concept_a": c1["concept"],
-                        "concept_b": c2["concept"],
-                        "score": score,
-                    })
-    except Exception:
-        pass  # Similarity hints are optional
-
-    # 4. Refine prerequisites via LLM (pass 2)
-    refined = concept_extractor.refine_prerequisites(concepts, similarity_hints)
-
-    # 5. Build the graph
-    G = graph_builder.build_graph(refined)
-    graph_data = graph_builder.get_graph_data(G)
-
-    # 6. Store edges in database
-    edges = graph_builder.get_graph_edges(G)
-    if edges:
-        await db.insert_concept_edges(session_id, edges, refined)
-
     return {
         "session_id": session_id,
-        "graph": graph_data,
+        "graph": await _build_concept_graph(session_id, chunks, materials_at),
     }
 
 
@@ -454,79 +393,57 @@ async def get_session_graph(session_id: str):
 # Phase 4: Roadmap generation
 # ---------------------------------------------------------------------------
 
-@app.post("/roadmap/{session_id}")
-async def generate_session_roadmap(
-    session_id: str,
-    user: dict | None = Depends(get_current_user),
-):
-    # 1. Get NIR chunks
+# Roadmaps being built right now, so a page refresh joins the one in progress
+# instead of paying for a second. Keyed by materials too: added files need their own.
+_generating: dict[tuple[str, datetime | None], asyncio.Task] = {}
+
+
+async def _generate_roadmap(session_id: str, user_id: str | None, materials_at: datetime | None) -> dict:
     chunks = await db.get_session_nir_chunks(session_id)
     if not chunks:
         raise HTTPException(status_code=404, detail="No NIR chunks found for this session.")
 
-    # 2. Check if concept graph already exists
     existing_graph = await db.get_concept_graph(session_id)
-
-    graph_data = None
     if existing_graph:
-        print(f"[{session_id}] Existing graph found. Rebuilding GraphData structure for UI...")
-        concepts = existing_graph.get("concepts", [])
-        G = graph_builder.build_graph(concepts)
+        G = graph_builder.build_graph(existing_graph["concepts"])
         graph_data = graph_builder.get_graph_data(G)
     else:
-        # 3. If no existing graph, trigger extraction (Phase 2 -> 3)
-        print(f"[{session_id}] No existing graph found. Starting Concept Extraction pass...")
-        concepts = concept_extractor.extract_concepts(chunks)
-        print(f"[{session_id}] Concept extraction complete. Extracted {len(concepts)} concepts.")
-        if not concepts:
-            raise HTTPException(status_code=500, detail="LLM failed to extract concepts.")
+        graph_data = await _build_concept_graph(session_id, chunks, materials_at)
 
-        # Build similarity hints
-        similarity_hints: list[dict] = []
-        try:
-            for i, c1 in enumerate(concepts):
-                for c2 in concepts[i + 1 :]:
-                    vec1 = embeddings.generate_query_embedding(c1["concept"])
-                    vec2 = embeddings.generate_query_embedding(c2["concept"])
-                    dot = sum(a * b for a, b in zip(vec1, vec2))
-                    mag1 = sum(a * a for a in vec1) ** 0.5
-                    mag2 = sum(a * a for a in vec2) ** 0.5
-                    score = dot / (mag1 * mag2) if mag1 and mag2 else 0
-                    if score > 0.7:
-                        similarity_hints.append({
-                            "concept_a": c1["concept"],
-                            "concept_b": c2["concept"],
-                            "score": score,
-                        })
-        except Exception:
-            pass
-
-        refined = concept_extractor.refine_prerequisites(concepts, similarity_hints)
-        G = graph_builder.build_graph(refined)
-        print(f"[{session_id}] Building concept graph...")
-        graph_data = graph_builder.get_graph_data(G)
-        print(f"[{session_id}] Graph built successfully: {len(graph_data['nodes'])} nodes, {len(graph_data['edges'])} edges.")
-
-        edges = graph_builder.get_graph_edges(G)
-        if edges:
-            await db.insert_concept_edges(session_id, edges, refined)
-
-    # 4. Synthesize roadmap using Qwen/Llama (Phase 4)
-    print(f"[{session_id}] Commencing Roadmap Generation using LLM...")
-    try:
-        roadmap = roadmap_generator.generate_roadmap(graph_data, chunks)
-        print(f"[{session_id}] Roadmap generated successfully with {len(roadmap)} steps.")
-        # Persist
-        await db.store_roadmap(session_id, roadmap, user_id=user["id"] if user else None)
-    except Exception as e:
-        print(f"[{session_id}] Roadmap generation failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+    print(f"[{session_id}] Generating roadmap...")
+    roadmap = await asyncio.to_thread(roadmap_generator.generate_roadmap, graph_data, chunks)
+    if not roadmap:
+        raise HTTPException(status_code=500, detail="LLM failed to generate a roadmap.")
+    print(f"[{session_id}] Roadmap generated with {len(roadmap)} steps.")
+    await db.store_roadmap(session_id, roadmap, user_id, materials_at)
 
     return {
         "session_id": session_id,
         "graph": graph_data,
         "roadmap": roadmap,
     }
+
+
+@app.post("/roadmap/{session_id}")
+async def generate_session_roadmap(
+    session_id: str,
+    user: dict | None = Depends(get_current_user),
+):
+    """Build a roadmap, or wait for the one already being built for the same materials."""
+    key = (session_id, await db.get_materials_version(session_id))
+    task = _generating.get(key)
+    if task is None:
+        task = asyncio.create_task(_generate_roadmap(session_id, user["id"] if user else None, key[1]))
+        _generating[key] = task
+        task.add_done_callback(lambda _: _generating.pop(key, None))
+    try:
+        # shield: one caller leaving must not cancel it for the others
+        return await asyncio.shield(task)
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[{session_id}] Roadmap generation failed: {e}")
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @app.get("/roadmap/{session_id}")
@@ -570,7 +487,7 @@ async def qa_stream(session_id: str, q: str):
 
     # 1. Retrieve relevant chunks via vector search
     try:
-        query_vec = embeddings.generate_query_embedding(q)
+        query_vec = await asyncio.to_thread(embeddings.generate_query_embedding, q)
         context_chunks = await db.semantic_search(session_id, query_vec, top_n=8)
     except Exception:
         # Fallback: use all chunks if search fails

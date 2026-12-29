@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Sparkles, ArrowRight, Loader2, Zap } from "lucide-react";
 import DropZone from "@/components/DropZone";
 import LinkInput from "@/components/LinkInput";
@@ -12,6 +13,7 @@ import { useGooglePicker } from "@/hooks/useGooglePicker";
 
 export default function UploadPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { items, sessionId, setSessionId, updateItemStatus, addDriveFile } = useUploadStore();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -19,8 +21,8 @@ export default function UploadPage() {
   const { isLoaded, openPicker } = useGooglePicker({
     apiKey: process.env.NEXT_PUBLIC_GOOGLE_API_KEY || "",
     clientId: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "",
-    onSelect: (fileId, token, fileName) => {
-      addDriveFile(fileId, token, fileName);
+    onSelect: (files, token) => {
+      files.forEach((file) => addDriveFile(file.id, token, file.name));
     },
   });
 
@@ -89,14 +91,19 @@ export default function UploadPage() {
 
       // Navigate to the processing/loading screen
       if (sid) {
+        // The new files may have joined an earlier upload whose results are cached
+        queryClient.removeQueries({ queryKey: ["session", sid] });
+        queryClient.removeQueries({ queryKey: ["roadmap", sid] });
         router.push(`/processing/${sid}`);
       }
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { detail?: string } }; message?: string };
       setError(axiosErr?.response?.data?.detail || axiosErr?.message || "Upload failed");
-      // Reset items back to pending
-      fileItems.forEach((i) => updateItemStatus(i.id, "pending"));
-      linkItems.forEach((i) => updateItemStatus(i.id, "pending"));
+      // Retry only what didn't get through; the rest is already on the server
+      useUploadStore
+        .getState()
+        .items.filter((i) => i.status === "uploading")
+        .forEach((i) => updateItemStatus(i.id, "pending"));
     } finally {
       setIsSubmitting(false);
     }

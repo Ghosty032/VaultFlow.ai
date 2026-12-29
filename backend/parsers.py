@@ -6,6 +6,7 @@ Pointers are ALWAYS Python-generated — never LLM-generated.
 import io
 import re
 import uuid
+from threading import Lock
 from urllib.parse import urlparse
 
 import fitz  # PyMuPDF
@@ -48,25 +49,30 @@ def _chunk(
 # 1. PDF — PyMuPDF
 # ---------------------------------------------------------------------------
 
+# PyMuPDF isn't thread-safe, and uploads are parsed in worker threads
+_pdf_lock = Lock()
+
+
 def parse_pdf(file_bytes: bytes, filename: str, item_id: str) -> list[dict]:
     """Extract text per page from a PDF. Returns NIR chunks."""
-    doc = fitz.open(stream=file_bytes, filetype="pdf")
     chunks: list[dict] = []
-    for page_num in range(len(doc)):
-        page = doc.load_page(page_num)
-        text = page.get_text()
-        if text.strip():
-            chunks.append(
-                _chunk(
-                    item_id=item_id,
-                    source_ref=filename,
-                    source_type="pdf",
-                    pointer=f"{filename} — Page {page_num + 1}",
-                    text=text,
-                    seq=page_num,
+    with _pdf_lock:
+        doc = fitz.open(stream=file_bytes, filetype="pdf")
+        for page_num in range(len(doc)):
+            page = doc.load_page(page_num)
+            text = page.get_text()
+            if text.strip():
+                chunks.append(
+                    _chunk(
+                        item_id=item_id,
+                        source_ref=filename,
+                        source_type="pdf",
+                        pointer=f"{filename} — Page {page_num + 1}",
+                        text=text,
+                        seq=page_num,
+                    )
                 )
-            )
-    doc.close()
+        doc.close()
     return chunks
 
 

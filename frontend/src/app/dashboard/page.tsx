@@ -4,10 +4,12 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { getHistory, type RoadmapHistoryItem } from '@/lib/api';
+import { useUploadStore } from '@/lib/store';
 import { Loader2, Calendar, Layout, ArrowRight, BookOpen } from 'lucide-react';
 
 export default function DashboardPage() {
   const { user, loading: authLoading } = useAuth();
+  const clearUploads = useUploadStore((s) => s.clearAll);
   const [history, setHistory] = useState<RoadmapHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +71,7 @@ export default function DashboardPage() {
           </div>
           <Link 
             href="/"
+            onClick={clearUploads}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold transition-all shadow-lg shadow-indigo-500/20"
           >
             Create New

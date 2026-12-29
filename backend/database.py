@@ -100,6 +100,13 @@ async def create_session(user_id: str | None = None) -> dict:
     return dict(await _db().fetchrow("INSERT INTO sessions (user_id) VALUES ($1) RETURNING *", user_id))
 
 
+async def session_exists(session_id: str) -> bool:
+    try:
+        return await _db().fetchval("SELECT EXISTS (SELECT 1 FROM sessions WHERE id = $1)", session_id)
+    except asyncpg.DataError:  # not a UUID
+        return False
+
+
 async def create_item(
     session_id: str,
     item_type: str,
@@ -121,7 +128,11 @@ async def create_item(
 async def update_item_status(item_id: str, status: str, error_message: str | None = None) -> None:
     """Update an item's processing status."""
     await _db().execute(
-        "UPDATE items SET status = $2, error_message = COALESCE($3, error_message) WHERE id = $1",
+        """
+        UPDATE items SET status = $2, error_message = COALESCE($3, error_message),
+            done_at = CASE WHEN $2 = 'done' THEN now() ELSE done_at END
+        WHERE id = $1
+        """,
         item_id, status, error_message,
     )
 
@@ -130,6 +141,11 @@ async def get_session_items(session_id: str) -> list[dict]:
     """Get all items for a session."""
     rows = await _db().fetch("SELECT * FROM items WHERE session_id = $1 ORDER BY submitted_at", session_id)
     return [dict(r) for r in rows]
+
+
+async def get_materials_version(session_id: str) -> datetime | None:
+    """When the session's materials last changed. Graphs and roadmaps built from an older version are stale."""
+    return await _db().fetchval("SELECT max(done_at) FROM items WHERE session_id = $1", session_id)
 
 
 async def get_item(item_id: str) -> dict | None:
@@ -142,21 +158,21 @@ async def get_item(item_id: str) -> dict | None:
 # NIR chunks and embeddings
 # ---------------------------------------------------------------------------
 
-async def insert_nir_chunks(chunks: list[dict]) -> None:
-    """Bulk-insert NIR chunks."""
+async def insert_nir_chunks(chunks: list[dict], vectors: list[list[float]]) -> None:
+    """Bulk-insert NIR chunks with their embeddings. Stores all of them or none."""
     await _db().executemany(
         """
         INSERT INTO nir_chunks
-            (chunk_id, item_id, source_ref, source_type, pointer, text_content, heading_level, sequence_index)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            (chunk_id, item_id, source_ref, source_type, pointer, text_content, heading_level, sequence_index, embedding)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         """,
         [
             (
                 c["chunk_id"], c["item_id"], c["source_ref"], c["source_type"], c["pointer"],
                 c["text_content"].replace("\x00", ""),  # PostgreSQL text can't hold NUL, which some PDFs contain
-                c["heading_level"], c["sequence_index"],
+                c["heading_level"], c["sequence_index"], np.asarray(vec, dtype=np.float32).tobytes(),
             )
-            for c in chunks
+            for c, vec in zip(chunks, vectors, strict=True)
         ],
     )
 
@@ -171,23 +187,6 @@ async def get_session_nir_chunks(session_id: str) -> list[dict]:
         session_id,
     )
     return [dict(r) for r in rows]
-
-
-async def get_chunks_without_embeddings(item_id: str) -> list[dict]:
-    """Get all NIR chunks for an item that don't have embeddings yet."""
-    rows = await _db().fetch(
-        f"SELECT {CHUNK_COLUMNS} FROM nir_chunks c WHERE c.item_id = $1 AND c.embedding IS NULL ORDER BY c.sequence_index",
-        item_id,
-    )
-    return [dict(r) for r in rows]
-
-
-async def update_chunk_embedding(chunk_id: str, embedding: list[float]) -> None:
-    """Store an embedding vector for a single NIR chunk."""
-    await _db().execute(
-        "UPDATE nir_chunks SET embedding = $2 WHERE chunk_id = $1",
-        chunk_id, np.asarray(embedding, dtype=np.float32).tobytes(),
-    )
 
 
 async def semantic_search(session_id: str, query_embedding: list[float], top_n: int = 10) -> list[dict]:
@@ -223,20 +222,29 @@ async def semantic_search(session_id: str, query_embedding: list[float], top_n: 
 # Concept graphs
 # ---------------------------------------------------------------------------
 
-async def insert_concept_edges(session_id: str, edges: list[dict], concepts: list[dict]) -> None:
+async def insert_concept_edges(
+    session_id: str, edges: list[dict], concepts: list[dict], materials_at: datetime | None
+) -> None:
     """Store the concept graph for a session, replacing any earlier one."""
     await _db().execute(
         """
-        INSERT INTO concept_graphs (session_id, concepts, edges) VALUES ($1, $2, $3)
-        ON CONFLICT (session_id) DO UPDATE SET concepts = EXCLUDED.concepts, edges = EXCLUDED.edges
+        INSERT INTO concept_graphs (session_id, concepts, edges, materials_at) VALUES ($1, $2, $3, $4)
+        ON CONFLICT (session_id) DO UPDATE
+            SET concepts = EXCLUDED.concepts, edges = EXCLUDED.edges, materials_at = EXCLUDED.materials_at
         """,
-        session_id, concepts, edges,
+        session_id, concepts, edges, materials_at,
     )
 
 
 async def get_concept_graph(session_id: str) -> dict | None:
-    """Retrieve the stored concept graph for a session."""
-    row = await _db().fetchrow("SELECT concepts, edges FROM concept_graphs WHERE session_id = $1", session_id)
+    """Retrieve a session's concept graph, unless materials were added since it was built."""
+    row = await _db().fetchrow(
+        """
+        SELECT concepts, edges FROM concept_graphs WHERE session_id = $1
+            AND materials_at IS NOT DISTINCT FROM (SELECT max(done_at) FROM items WHERE session_id = $1)
+        """,
+        session_id,
+    )
     return dict(row) if row else None
 
 
@@ -244,18 +252,25 @@ async def get_concept_graph(session_id: str) -> dict | None:
 # Roadmaps
 # ---------------------------------------------------------------------------
 
-async def store_roadmap(session_id: str, steps: list[dict], user_id: str | None = None) -> None:
+async def store_roadmap(
+    session_id: str, steps: list[dict], user_id: str | None = None, materials_at: datetime | None = None
+) -> None:
     """Persist a generated roadmap."""
     await _db().execute(
-        "INSERT INTO roadmaps (session_id, user_id, steps) VALUES ($1, $2, $3)",
-        session_id, user_id, steps,
+        "INSERT INTO roadmaps (session_id, user_id, steps, materials_at) VALUES ($1, $2, $3, $4)",
+        session_id, user_id, steps, materials_at,
     )
 
 
 async def get_roadmap(session_id: str) -> list[dict] | None:
-    """Retrieve the steps of a session's most recent roadmap."""
+    """Retrieve a session's newest roadmap, unless materials were added since it was built."""
     return await _db().fetchval(
-        "SELECT steps FROM roadmaps WHERE session_id = $1 ORDER BY created_at DESC LIMIT 1", session_id
+        """
+        SELECT steps FROM roadmaps WHERE session_id = $1
+            AND materials_at IS NOT DISTINCT FROM (SELECT max(done_at) FROM items WHERE session_id = $1)
+        ORDER BY created_at DESC LIMIT 1
+        """,
+        session_id,
     )
 
 
