@@ -1,85 +1,35 @@
 """
-VaultFlow.ai — Embeddings Module (NVIDIA NIM)
-Generates vector embeddings for NIR chunks using NVIDIA NIM's
-OpenAI-compatible API.
+VaultFlow.ai — Embeddings Module
+Generates vector embeddings for NIR chunks with a small open model that runs
+on this machine. The model is downloaded once, on first use.
 """
-import asyncio
-from openai import OpenAI
+from functools import lru_cache
+from pathlib import Path
 
-from config import NVIDIA_NIM_API_KEY, NVIDIA_NIM_BASE_URL, NVIDIA_EMBED_MODEL
+from fastembed import TextEmbedding
 
-# NVIDIA NIM uses the OpenAI-compatible client
-_client: OpenAI | None = None
+from config import EMBED_MODEL
 
-
-def _get_client() -> OpenAI:
-    """Lazy-init the NIM client."""
-    global _client
-    if _client is None:
-        _client = OpenAI(
-            api_key=NVIDIA_NIM_API_KEY,
-            base_url=NVIDIA_NIM_BASE_URL,
-        )
-    return _client
+# FastEmbed's default is the system temp folder, which gets cleared
+MODEL_CACHE_DIR = Path.home() / ".cache" / "vaultflow" / "models"
 
 
-def generate_embedding(text: str) -> list[float]:
-    """
-    Generate a single embedding vector for the given text.
-    Returns a list of floats (1024-dim for nv-embedqa-e5-v5).
-    """
-    client = _get_client()
-
-    # Truncate to avoid token limits (~512 tokens for most embed models)
-    truncated = text[:2000] if len(text) > 2000 else text
-
-    response = client.embeddings.create(
-        model=NVIDIA_EMBED_MODEL,
-        input=truncated,
-        encoding_format="float",
-        extra_body={"input_type": "passage", "truncate": "END"},
-    )
-    return response.data[0].embedding
+@lru_cache(maxsize=1)
+def _get_model() -> TextEmbedding:
+    return TextEmbedding(EMBED_MODEL, cache_dir=str(MODEL_CACHE_DIR))
 
 
 def generate_embeddings_batch(texts: list[str], batch_size: int = 10) -> list[list[float]]:
     """
-    Generate embeddings for a batch of texts.
-    NVIDIA NIM supports batch input — we chunk to stay within limits.
+    Generate embeddings for a batch of texts, in order.
+    CPU-bound: call it from a worker thread in async code.
     """
-    client = _get_client()
-    all_embeddings: list[list[float]] = []
-
-    for i in range(0, len(texts), batch_size):
-        batch = texts[i : i + batch_size]
-        # Truncate each text
-        batch = [t[:2000] if len(t) > 2000 else t for t in batch]
-
-        response = client.embeddings.create(
-            model=NVIDIA_EMBED_MODEL,
-            input=batch,
-            encoding_format="float",
-            extra_body={"input_type": "passage", "truncate": "END"},
-        )
-        # Sort by index to maintain order
-        sorted_data = sorted(response.data, key=lambda x: x.index)
-        all_embeddings.extend([d.embedding for d in sorted_data])
-
-    return all_embeddings
+    # The model reads 512 tokens at most, about 2,000 characters
+    truncated = [t[:2000] for t in texts]
+    return [vec.tolist() for vec in _get_model().embed(truncated, batch_size=batch_size)]
 
 
+@lru_cache(maxsize=1024)
 def generate_query_embedding(query: str) -> list[float]:
-    """
-    Generate an embedding for a search query.
-    Uses 'query' input_type for better retrieval performance.
-    """
-    client = _get_client()
-    truncated = query[:500] if len(query) > 500 else query
-
-    response = client.embeddings.create(
-        model=NVIDIA_EMBED_MODEL,
-        input=truncated,
-        encoding_format="float",
-        extra_body={"input_type": "query", "truncate": "END"},
-    )
-    return response.data[0].embedding
+    """Generate an embedding for a search query or concept name."""
+    return next(iter(_get_model().query_embed(query[:500]))).tolist()

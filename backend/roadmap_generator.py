@@ -1,12 +1,13 @@
 """
 VaultFlow.ai — Roadmap Generator
-Uses Qwen LLM (via NVIDIA NIM) to produce a sequenced learning roadmap
+Uses an LLM (via NVIDIA NIM) to produce a sequenced learning roadmap
 from NIR chunks + concept graph data.
 """
 import json
 from openai import OpenAI
 
-from config import NVIDIA_NIM_API_KEY, NVIDIA_NIM_BASE_URL, NVIDIA_LLM_MODEL
+from concept_extractor import clean_pointer
+from config import LLM_EXTRA_BODY, NVIDIA_NIM_API_KEY, NVIDIA_NIM_BASE_URL, NVIDIA_LLM_MODEL
 
 _client: OpenAI | None = None
 
@@ -19,6 +20,13 @@ def _get_client() -> OpenAI:
             base_url=NVIDIA_NIM_BASE_URL,
         )
     return _client
+
+
+def _clean_steps(steps: list[dict]) -> list[dict]:
+    for s in steps:
+        if isinstance(s, dict) and "pointer" in s:
+            s["pointer"] = clean_pointer(s["pointer"])
+    return steps
 
 
 ROADMAP_PROMPT = """\
@@ -82,6 +90,7 @@ def generate_roadmap(
 
     response = client.chat.completions.create(
         model=NVIDIA_LLM_MODEL,
+        extra_body=LLM_EXTRA_BODY,
         messages=[
             {"role": "system", "content": "You are an expert academic curriculum designer. Always respond with valid JSON only."},
             {"role": "user", "content": prompt},
@@ -102,7 +111,7 @@ def generate_roadmap(
     try:
         steps = json.loads(raw)
         if isinstance(steps, list):
-            return steps
+            return _clean_steps(steps)
     except json.JSONDecodeError:
         start = raw.find("[")
         end = raw.rfind("]")
@@ -110,7 +119,7 @@ def generate_roadmap(
             try:
                 steps = json.loads(raw[start : end + 1])
                 if isinstance(steps, list):
-                    return steps
+                    return _clean_steps(steps)
             except json.JSONDecodeError:
                 pass
 

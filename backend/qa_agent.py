@@ -7,7 +7,7 @@ the LLM response via SSE.
 import json
 from openai import OpenAI
 
-from config import NVIDIA_NIM_API_KEY, NVIDIA_NIM_BASE_URL, NVIDIA_LLM_MODEL
+from config import LLM_EXTRA_BODY, NVIDIA_NIM_API_KEY, NVIDIA_NIM_BASE_URL, NVIDIA_LLM_MODEL
 
 _client: OpenAI | None = None
 
@@ -62,6 +62,7 @@ def answer_question_stream(question: str, context_chunks: list[dict]):
 
     stream = client.chat.completions.create(
         model=NVIDIA_LLM_MODEL,
+        extra_body=LLM_EXTRA_BODY,
         messages=messages,
         temperature=0.3,
         max_tokens=2000,

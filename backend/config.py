@@ -18,8 +18,13 @@ GOOGLE_DRIVE_SCOPE = os.getenv("GOOGLE_DRIVE_SCOPE", "https://www.googleapis.com
 # NVIDIA NIM
 NVIDIA_NIM_API_KEY = os.getenv("NVIDIA_NIM_API_KEY", "")
 NVIDIA_NIM_BASE_URL = os.getenv("NVIDIA_NIM_BASE_URL", "https://integrate.api.nvidia.com/v1")
-NVIDIA_EMBED_MODEL = os.getenv("NVIDIA_EMBED_MODEL", "nvidia/nv-embedqa-e5-v5")
-NVIDIA_LLM_MODEL = os.getenv("NVIDIA_LLM_MODEL", "meta/llama-3.1-8b-instruct")
+NVIDIA_LLM_MODEL = os.getenv("NVIDIA_LLM_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b")
+# Reasoning spends the token budget before the JSON answer starts
+LLM_EXTRA_BODY = {"chat_template_kwargs": {"enable_thinking": False}}
+
+# Local embeddings. Vectors from different models can't be compared, so
+# changing this means re-embedding everything already stored.
+EMBED_MODEL = os.getenv("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
 
 # Limits
 MAX_FILE_SIZE_MB = int(os.getenv("MAX_FILE_SIZE_MB", "200"))

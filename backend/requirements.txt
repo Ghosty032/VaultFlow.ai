@@ -28,7 +28,7 @@ google-auth-oauthlib
 
 # === AI / LLM (Phase 2+) === 
 # anthropic              # Claude API — uncomment when needed
-# sentence-transformers  # Local embeddings — uncomment when needed
+fastembed>=0.10,<1     # Local embeddings
 openai<4               # Client for the NVIDIA NIM API
 
 # === Graph (Phase 3) ===

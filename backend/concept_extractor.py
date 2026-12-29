@@ -1,12 +1,12 @@
 """
 VaultFlow.ai — Concept Extractor
-Uses Qwen LLM (via NVIDIA NIM) to extract concepts and prerequisite
+Uses an LLM (via NVIDIA NIM) to extract concepts and prerequisite
 relationships from NIR chunks.
 """
 import json
 from openai import OpenAI
 
-from config import NVIDIA_NIM_API_KEY, NVIDIA_NIM_BASE_URL, NVIDIA_LLM_MODEL
+from config import LLM_EXTRA_BODY, NVIDIA_NIM_API_KEY, NVIDIA_NIM_BASE_URL, NVIDIA_LLM_MODEL
 
 _client: OpenAI | None = None
 
@@ -19,6 +19,20 @@ def _get_client() -> OpenAI:
             base_url=NVIDIA_NIM_BASE_URL,
         )
     return _client
+
+
+def clean_pointer(pointer: str) -> str:
+    """Drop the brackets the prompts put around pointers, which the LLM often copies."""
+    if isinstance(pointer, str) and pointer.startswith("[") and pointer.endswith("]"):
+        return pointer[1:-1]
+    return pointer
+
+
+def _clean_concepts(concepts: list[dict]) -> list[dict]:
+    for c in concepts:
+        if isinstance(c, dict) and isinstance(c.get("pointers"), list):
+            c["pointers"] = [clean_pointer(p) for p in c["pointers"]]
+    return concepts
 
 
 CONCEPT_EXTRACTION_PROMPT = """\
@@ -72,6 +86,7 @@ def extract_concepts(chunks: list[dict], max_chunks: int = 40) -> list[dict]:
 
     response = client.chat.completions.create(
         model=NVIDIA_LLM_MODEL,
+        extra_body=LLM_EXTRA_BODY,
         messages=[
             {"role": "system", "content": "You are an expert academic curriculum designer. Always respond with valid JSON only."},
             {"role": "user", "content": prompt},
@@ -93,7 +108,7 @@ def extract_concepts(chunks: list[dict], max_chunks: int = 40) -> list[dict]:
     try:
         concepts = json.loads(raw)
         if isinstance(concepts, list):
-            return concepts
+            return _clean_concepts(concepts)
     except json.JSONDecodeError:
         # Try to find JSON array in the response
         start = raw.find("[")
@@ -102,7 +117,7 @@ def extract_concepts(chunks: list[dict], max_chunks: int = 40) -> list[dict]:
             try:
                 concepts = json.loads(raw[start : end + 1])
                 if isinstance(concepts, list):
-                    return concepts
+                    return _clean_concepts(concepts)
             except json.JSONDecodeError:
                 pass
 
@@ -154,6 +169,7 @@ def refine_prerequisites(
 
     response = client.chat.completions.create(
         model=NVIDIA_LLM_MODEL,
+        extra_body=LLM_EXTRA_BODY,
         messages=[
             {"role": "system", "content": "You are an expert academic curriculum designer. Always respond with valid JSON only."},
             {"role": "user", "content": prompt},
@@ -172,7 +188,7 @@ def refine_prerequisites(
     try:
         refined = json.loads(raw)
         if isinstance(refined, list):
-            return refined
+            return _clean_concepts(refined)
     except json.JSONDecodeError:
         start = raw.find("[")
         end = raw.rfind("]")
@@ -180,7 +196,7 @@ def refine_prerequisites(
             try:
                 refined = json.loads(raw[start : end + 1])
                 if isinstance(refined, list):
-                    return refined
+                    return _clean_concepts(refined)
             except json.JSONDecodeError:
                 pass
 

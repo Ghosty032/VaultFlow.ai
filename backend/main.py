@@ -2,6 +2,7 @@
 VaultFlow.ai — FastAPI Main Application
 API gateway for file uploads, link submissions, and session management.
 """
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 import io
@@ -116,7 +117,7 @@ async def _embed_chunks(item_id: str) -> None:
 
     texts = [c["text_content"] for c in chunks]
     try:
-        vecs = embeddings.generate_embeddings_batch(texts)
+        vecs = await asyncio.to_thread(embeddings.generate_embeddings_batch, texts)
         for chunk, vec in zip(chunks, vecs):
             await db.update_chunk_embedding(chunk["chunk_id"], vec)
     except Exception as e:

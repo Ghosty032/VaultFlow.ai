@@ -50,7 +50,7 @@ npm run dev
 ## 🔐 Auth & API Configuration
 Backend (`backend/.env`):
 *   `DATABASE_URL`: PostgreSQL connection string.
-*   `NVIDIA_NIM_API_KEY`: For LLM and embedding services.
+*   `NVIDIA_NIM_API_KEY`: For the LLM. Embeddings run locally; the model (about 65 MB) downloads on first use.
 *   `GOOGLE_CLIENT_ID`: For verifying Google sign-in.
 
 Frontend (`frontend/.env.local`):
